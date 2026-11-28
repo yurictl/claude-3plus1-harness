@@ -20,7 +20,8 @@ This project uses the 3+1 documentation framework with an executable verificatio
 | The trust anchors | `.claude/last-grade.json` (findings record) → `.claude/grade-ok` (fingerprint marker); sole writer `scripts/grade-marker.sh` |
 | The gate's own tests | `tests/harness/run.sh` (`make test-harness`) — no LLM, seconds |
 | State invariants | `scripts/invariants/registry.tsv` (+ `exceptions.tsv`) run by `scripts/check_invariants.py` — `make invariants`; proof `tests/invariants/retro.tsv` (`make test-invariants`) |
-| Calibration | `tests/golden/{held-in,held-out,clean}/` + `scripts/replay.sh` (`make replay`) |
+| Calibration | `tests/golden/{held-in,held-out,clean}/` + `scripts/replay.sh` (`make replay`, pass^k over `REPLAY_SAMPLES`) |
+| Key audit | `make lint-keys` (static, keys anchored to a finding line) + `make audit-keys` (blind judge per MISS/FLAKY) |
 | Rule retirement | `make replay-ablate` — which rules the model already knows |
 | Escape log | `scripts/escape-log.sh` → `.claude/telemetry/escapes.jsonl` |
 | Harness config | `scripts/harness.conf` — protected paths, rubric, calibration paths, pinned models |

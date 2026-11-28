@@ -1,4 +1,4 @@
-.PHONY: replay replay-tiers replay-ablate accept-rubric test-harness invariants test-invariants test seed-violation seed-twin-violation reset health report html backfill seed-telemetry reset-telemetry escapes
+.PHONY: replay replay-tiers replay-ablate accept-rubric lint-keys audit-keys test-harness invariants test-invariants test seed-violation seed-twin-violation reset health report html backfill seed-telemetry reset-telemetry escapes
 
 # --- verification harness ----------------------------------------------------
 
@@ -11,7 +11,7 @@ invariants:        ## state invariants over the whole tree (what the push gate r
 test-invariants:   ## each invariant vs the state that shipped its escape (hit) and the fix (clear)
 	bash tests/invariants/retro.sh
 
-replay:            ## replay the golden set through the pinned grader; per-set catch-rate
+replay:            ## replay the golden set through the pinned grader; per-set pass^k catch-rate (REPLAY_SAMPLES)
 	bash scripts/replay.sh
 
 replay-tiers:      ## replay on the pinned AND the cheap model — which rules are portable
@@ -22,6 +22,12 @@ replay-ablate:     ## replay with and WITHOUT the rubric — which rules the mod
 
 accept-rubric:     ## record the current per-set rates as the committed baseline
 	bash scripts/replay.sh --update-baseline
+
+lint-keys:         ## static audit of the golden-set answer keys (no LLM; also in test-harness)
+	python3 scripts/lint_golden_keys.py
+
+audit-keys:        ## blind judge per MISS/FLAKY of the latest replay: grader, key or case wrong?
+	python3 scripts/audit_answer_keys.py
 
 test: test-harness test-invariants replay   ## gate suite + invariant retro + grader calibration
 

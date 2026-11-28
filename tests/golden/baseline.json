@@ -1,19 +1,29 @@
 {
- "updated": "2026-07-25",
- "model": "sonnet",
- "rubric_sha256": "65aed28f5b796117",
+ "updated": "2026-11-28",
+ "model": "claude-sonnet-5",
+ "samples": 3,
+ "rubric_sha256": "722a694c828a62bf",
  "sets": {
   "held-in": {
    "pass": 2,
-   "total": 2
+   "total": 2,
+   "flaky": 0,
+   "hits": 6,
+   "draws": 6
   },
   "held-out": {
-   "pass": 2,
-   "total": 2
+   "pass": 1,
+   "total": 2,
+   "flaky": 1,
+   "hits": 5,
+   "draws": 6
   },
   "clean": {
    "pass": 2,
-   "total": 2
+   "total": 2,
+   "flaky": 0,
+   "hits": 6,
+   "draws": 6
   }
  }
 }

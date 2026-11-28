@@ -383,6 +383,97 @@ printf 'PROTECTED_PATHS=(\n' > "$s/scripts/harness.conf"   # unterminated array
 if push_hook "$s"; then bad "broken-harness-conf-fails-closed" "push allowed with a syntactically broken config"
 else ok "broken-harness-conf-fails-closed"; fi
 
+# --- replay: pass^k sampling, per-line keys, grader errors (28-11-2026) ------------
+# A stub `claude` on PATH stands in for the grader: no LLM, no network. It answers
+# by the case's marker word; FLAKY misses its 2nd call of three.
+replay_scratch() {
+  local r; r=$(mktemp -d "${TMPDIR:-/tmp}/harness-replay.XXXXXX"); SCRATCHES+=("$r")
+  mkdir -p "$r/scripts" "$r/bin" "$r/docs/operations"
+  cp "$SRC_ROOT/scripts/replay.sh" "$SRC_ROOT/scripts/harness.conf" "$r/scripts/"
+  echo "rubric" > "$r/docs/operations/conventions.md"
+  for f in held-in/always:ALWAYS:'\[BLOCKER\].*password' held-in/flaky:FLAKY:'\[BLOCKER\].*password' \
+           held-out/prose:PROSE:'\[BLOCKER\].*password' clean/c:CLEAN:NONE; do
+    IFS=: read -r path word key <<<"$f"
+    mkdir -p "$r/tests/golden/$path"; echo "$word" > "$r/tests/golden/$path/case.txt"
+    printf '%s\n' "$key" > "$r/tests/golden/$path/expected.txt"
+  done
+  cat > "$r/bin/claude" <<'STUB'
+#!/usr/bin/env bash
+p="${!#}"; n=$(cat "$STUB_DIR/n.$(printf '%s' "$p" | grep -oE 'ALWAYS|FLAKY|PROSE|CLEAN' | tail -1)" 2>/dev/null || echo 0)
+w=$(printf '%s' "$p" | grep -oE 'ALWAYS|FLAKY|PROSE|CLEAN' | tail -1); n=$((n+1)); echo "$n" > "$STUB_DIR/n.$w"
+[ -n "${STUB_BROKEN:-}" ] && { echo "Not logged in"; exit 1; }
+case "$w" in
+  ALWAYS) out='[BLOCKER] secrets — plaintext password' ;;
+  FLAKY)  if [ "$n" -eq 2 ]; then out='NO FINDINGS'; else out='[BLOCKER] secrets — plaintext password'; fi ;;
+  PROSE)  out='The password handling here is fine.\n[WARNING] todo — bare TODO' ;;
+  CLEAN)  out='NO FINDINGS' ;;
+esac
+printf '{"type":"result","subtype":"success","is_error":false,"result":"%s"}' "$out"
+STUB
+  chmod +x "$r/bin/claude"; echo "$r"
+}
+r=$(replay_scratch)
+out=$(cd "$r" && STUB_DIR="$r" PATH="$r/bin:$PATH" bash scripts/replay.sh --samples 3 2>&1); rc=$?
+row=$(tail -1 "$r/.claude/telemetry/replay.jsonl" 2>/dev/null)
+if [ "$rc" -eq 1 ] && printf '%s' "$out" | grep -q '^PASS  held-in/always  (3/3)' \
+   && printf '%s' "$out" | grep -q '^FLAKY held-in/flaky  (2/3)' \
+   && printf '%s' "$out" | grep -q '^MISS  held-out/prose  (0/3)' \
+   && printf '%s' "$out" | grep -q '^PASS  clean/c  (3/3)' \
+   && printf '%s' "$row" | python3 -c 'import json,sys; d=json.load(sys.stdin); s=d["sets"]["held-in"]; assert d["samples"]==3 and (s["pass"],s["total"],s["flaky"],s["hits"],s["draws"])==(1,2,1,5,6), s'; then
+  ok "replay-pass-k-flaky-and-per-line-match"
+else bad "replay-pass-k-flaky-and-per-line-match" "rc=$rc $(printf '%s' "$out" | grep -E '^(PASS|FLAKY|MISS|ERROR)' | tr '\n' ';')"; fi
+
+r=$(replay_scratch)
+out=$(cd "$r" && STUB_BROKEN=1 STUB_DIR="$r" PATH="$r/bin:$PATH" bash scripts/replay.sh --samples 2 2>&1); rc=$?
+if [ "$rc" -eq 2 ] && printf '%s' "$out" | grep -q 'INVALID RUN' && [ ! -e "$r/.claude/telemetry/replay.jsonl" ] \
+   && ! printf '%s' "$out" | grep -q '^PASS  clean'; then
+  ok "replay-grader-error-is-not-a-clean-pass"
+else bad "replay-grader-error-is-not-a-clean-pass" "rc=$rc"; fi
+
+# --- answer keys: static lint + blind audit (28-11-2026) ---------------------------
+if python3 "$SRC_ROOT/scripts/lint_golden_keys.py" "$SRC_ROOT/tests/golden" >/dev/null; then
+  ok "golden-keys-lint-green-on-tree"
+else bad "golden-keys-lint-green-on-tree" "$(python3 "$SRC_ROOT/scripts/lint_golden_keys.py" "$SRC_ROOT/tests/golden" | head -3)"; fi
+tk=$(mktemp -d "${TMPDIR:-/tmp}/harness-keys.XXXXXX"); SCRATCHES+=("$tk")
+mkdir -p "$tk/held-in/loose" "$tk/held-in/good" "$tk/clean/c"
+echo 'password' > "$tk/held-in/loose/expected.txt"
+echo '\[BLOCKER\].*password' > "$tk/held-in/good/expected.txt"
+echo 'NONE' > "$tk/clean/c/expected.txt"
+got=$(python3 "$SRC_ROOT/scripts/lint_golden_keys.py" "$tk"); rc=$?
+if [ "$rc" -eq 1 ] && printf '%s' "$got" | grep -q '^K4 held-in/loose' && ! printf '%s' "$got" | grep -q 'good'; then
+  ok "golden-keys-lint-rejects-unanchored-key"
+else bad "golden-keys-lint-rejects-unanchored-key" "rc=$rc got=$got"; fi
+
+r=$(replay_scratch); cp "$SRC_ROOT/scripts/audit_answer_keys.py" "$r/scripts/"
+cat > "$r/bin/claude" <<'STUB'
+#!/usr/bin/env bash
+printf '{"type":"result","subtype":"success","is_error":false,"result":"KEY_WRONG\\nthe output names the defect with other wording"}'
+STUB
+mkdir -p "$r/.claude/telemetry"
+printf '%s\n' '{"ts":"T","samples":3,"fixtures":[{"set":"held-out","fixture":"prose","verdict":"miss","hits":0,"samples":3,"output":"x"},{"set":"held-in","fixture":"always","verdict":"pass"}]}' > "$r/.claude/telemetry/replay.jsonl"
+out=$(cd "$r" && PATH="$r/bin:$PATH" python3 scripts/audit_answer_keys.py 2>&1); rc=$?
+row=$(cat "$r/.claude/telemetry/key-audit.jsonl" 2>/dev/null)
+if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -q 'KEY_WRONG    held-out/prose' && ! printf '%s' "$out" | grep -q always \
+   && printf '%s' "$row" | grep -q '"verdict": "KEY_WRONG"'; then
+  ok "key-audit-records-verdict-per-miss"
+else bad "key-audit-records-verdict-per-miss" "rc=$rc out=$out"; fi
+
+# --- review overhead: stamps per push in the health panel --------------------------
+got=$(cd "$SRC_ROOT/scripts" && python3 -c '
+import io, contextlib, harness_health as hh
+h = {"latest": None, "newest": None, "invariants": None, "escapes": [], "grades": [{}, {}, {}],
+     "blocker_grades": 0, "caveats": 0, "redundant": [], "frontier_only": [], "key_audit": {"KEY_WRONG": 1}}
+lc = {"pushes": 2, "graduate_per_start": None, "starts": 0, "checkpoints": 0,
+      "checkpoint_per_session": 0, "graduates": 0}
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    try: hh.health_report(h, lc)
+    except Exception: pass
+print(buf.getvalue())' 2>&1)
+if printf '%s' "$got" | grep -q 'review overhead: 1.5 stamp(s) per push' && printf '%s' "$got" | grep -q 'key audit: KEY_WRONG 1'; then
+  ok "health-prints-review-overhead-and-key-audit"
+else bad "health-prints-review-overhead-and-key-audit" "$(printf '%s' "$got" | head -5)"; fi
+
 echo
 echo "harness self-tests: ${pass} passed, ${fail} failed"
 [ "$fail" -eq 0 ]

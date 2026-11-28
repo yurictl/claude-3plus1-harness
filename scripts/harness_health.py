@@ -144,7 +144,13 @@ def harness_health(days=None):
                              if f.get("cheap_caught") is False and f.get("verdict") == "pass"]
             break
 
+    # Answer-key audit verdicts (scripts/audit_answer_keys.py): a KEY_WRONG is a
+    # miss the grader did not owe — fixture debt, not rubric debt.
+    key_audit = Counter(a.get("verdict") for a in load_jsonl(TDIR / "key-audit.jsonl")
+                        if within(a.get("ts"), cutoff))
+
     return {
+        "key_audit": dict(key_audit),
         "replays": replays, "escapes": escapes, "grades": grades,
         "latest": latest, "trend": trend,
         "newest": newest, "partial_since": partial_since,
@@ -202,7 +208,14 @@ def health_report(h, lc):
         sets = h["latest"].get("sets") or {}
         per = "  ".join(f"{k} {v.get('pass',0)}/{v.get('total',0)}" for k, v in sets.items())
         stale = f", {h['days_since_replay']}d ago" if h["days_since_replay"] is not None else ""
-        print(f"catch-rate: {per}   (model {h['latest'].get('model','?')}{stale})")
+        k = h["latest"].get("samples", 1)
+        print(f"catch-rate (pass^{k}): {per}   (model {h['latest'].get('model','?')}{stale})")
+        if k == 1:
+            print("  ! single-sample run — one draw per fixture; REPLAY_SAMPLES>1 makes it a reliability read")
+        flaky = [f"{f['set']}/{f['fixture']} {f.get('hits')}/{f.get('samples')}"
+                 for f in h["latest"].get("fixtures") or [] if f.get("verdict") == "flaky"]
+        if flaky:
+            print("  flaky (some samples hold — not load-bearing yet): " + ", ".join(flaky))
         if h["latest"].get("dirty_calibration"):
             print("  ! that run was against uncommitted calibration material — provisional")
         if h["rubric_changed"]:
@@ -253,6 +266,17 @@ def health_report(h, lc):
     if h["grades"]:
         print(f"grades stamped: {len(h['grades'])}   with-blockers-refused: {h['blocker_grades']}   "
               f"caveats surfaced: {h['caveats']}")
+        # Review overhead: every stamp is a grade someone waited for. 1.0/push is
+        # the floor; above it is re-stamping (a tree moved under a grade).
+        if lc.get("pushes"):
+            pp = round(len(h["grades"]) / lc["pushes"], 2)
+            print(f"  review overhead: {pp} stamp(s) per push"
+                  + ("  ! re-stamping — stamp after the commit, re-check upstream first" if pp > 1.5 else ""))
+    if h.get("key_audit"):
+        ka = h["key_audit"]
+        print("key audit: " + "  ".join(f"{k} {v}" for k, v in sorted(ka.items()))
+              + ("  ! KEY_WRONG/CASE_WRONG are fixture debt, not grader misses"
+                 if ka.get("KEY_WRONG") or ka.get("CASE_WRONG") else ""))
 
     if h["redundant"]:
         print("dead-weight candidates (caught with NO rubric — the model already knows):")

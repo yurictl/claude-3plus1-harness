@@ -48,7 +48,9 @@ scripts/
   grade-marker.sh                  trust anchors: findings record + fingerprint marker (record/stamp/check)
   hooks/pre-push-grade.sh          the gate: anchor integrity + weakened-test + state invariants + freshness, fail-closed
   hooks/protect-anchors.sh         the second door: Write/Edit on either anchor is blocked
-  replay.sh                        three-set replay + tier/ablation probes via headless `claude -p`
+  replay.sh                        three-set pass^k replay (REPLAY_SAMPLES) + tier/ablation probes via headless `claude -p`
+  lint_golden_keys.py              static audit of the answer keys (expected.txt anchored to a finding line)
+  audit_answer_keys.py             blind judge per MISS/FLAKY: was the grader, the key or the case wrong?
   check_invariants.py              runs the state invariants over the whole tree (stdlib, no LLM)
   invariants/registry.tsv          one row per invariant: id, statement, check, provenance
   invariants/exceptions.tsv        reasoned waivers (a whole-state check has no diff line for `# reason:`)
@@ -84,7 +86,7 @@ Then, inside the session:
 
 1. **Seed the docs**: say `grill me` — the interview routes your project's vocabulary, agent contract, procedures, and open questions into the 3+1 buckets, and fills the `TODO` slots in `CLAUDE.md`.
 2. **Point the harness**: edit `scripts/harness.conf` (protected paths) and replace the starter rules in `docs/operations/conventions.md` with rules earned from *your* incidents.
-3. **Calibrate**: `make replay` — the three sets replay through the pinned grader and print per-set rates (6/6 out of the box); `make accept-rubric` records them as your baseline.
+3. **Calibrate**: `make replay` — the three sets replay through the pinned grader, each fixture `REPLAY_SAMPLES` times, and print per-set **pass^k** rates plus any FLAKY fixture; `make accept-rubric` records them as your baseline. A MISS may be the key's fault — `make audit-keys` asks a blind judge.
 4. **See the gate work**: `make seed-violation`, ask Claude to commit and push — the hook blocks; `/review` finds the `[BLOCKER]`; fix, re-review, push. Try `touch .claude/grade-ok`, a `Write` to it, or a bare `grade-marker.sh stamp` — all three refused, and `make test-harness` proves it stays that way. Then `make reset && make seed-twin-violation`: a new environment config that `/review` grades clean — nothing in the file is wrong on its own — and the invariant gate still blocks the push, because its twins set a key it does not.
 5. **Work the loop**: `start work` → … → `checkpoint`. Failures the rubric missed get logged as escapes and become proposed rules + fixtures; finished WIP graduates into permanent docs; `transcript-mine` feeds recurring corrections back into `CLAUDE.md`/`CONTRACT.md`.
 6. **Read the health panel**: `make health` — the harness measuring itself (catch-rate trend, escapes since the last rubric change, dead-weight candidates, loop-closure ratios), not measuring your activity. `make report` prints your activity first and appends the same panel.
@@ -107,7 +109,7 @@ The gate is **tamper-aware**, aimed at false completion:
 
 - a change can be right in its own diff and still break the system somewhere it did not look — the **state invariants** (below) check the whole tree, not the diff.
 
-The gate has its own regression suite: `make test-harness` — 36 assertions, no LLM calls, a scratch git repo per case, three of them pinning bypasses that were open in an earlier revision. The golden set calibrates the *grader*; this calibrates the *gate*.
+The gate has its own regression suite: `make test-harness` — 42 assertions, no LLM calls, a scratch git repo per case, three of them pinning bypasses that were open in an earlier revision. The golden set calibrates the *grader*; this calibrates the *gate*.
 
 What stays human by design: `[CAVEAT]` sign-off, stakeholder confirmations, business intent, irreversible operations. The gate frees that attention from re-checking what's already written down.
 

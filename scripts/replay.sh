@@ -17,28 +17,42 @@
 #   --ablate   grade with NO rubric at all. Anything still caught is redundant to
 #              model priors — dead weight with a decay curve, not earned signal.
 #
+# Repeated sampling (--samples N, default REPLAY_SAMPLES): an LLM verdict is one
+# draw, and a single PASS on a fixture the rubric catches half the time records a
+# coin flip as evidence. Each fixture is graded N times; it PASSES only if all N
+# samples hold (pass^k — the reliability read, not the demo one), FLAKY if some
+# do, MISS if none. A 70%-per-sample rule passes all 5 samples ~17% of the time,
+# so flakiness is the number that says a rule is not yet load-bearing.
+#
 # Runs are appended to $TELEMETRY_DIR/replay.jsonl; per-set rates are compared
 # against the committed baseline ($GOLDEN_BASELINE) so a regression is loud.
 #
-#   bash scripts/replay.sh [--set held-in|held-out|clean|all] [--model ALIAS]
-#                          [--tiers] [--ablate] [--update-baseline] [-q]
+#   bash scripts/replay.sh [--set held-in|held-out|clean|all] [--model ID]
+#                          [--samples N] [--tiers] [--ablate] [--update-baseline] [-q]
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . scripts/harness.conf
 
-SET_ARG="all"; MODEL="${GRADER_MODEL:-}"; TIERS=0; ABLATE=0; UPDATE_BASELINE=0; QUIET=0
+SET_ARG="all"; MODEL="${GRADER_MODEL:-}"; SAMPLES="${REPLAY_SAMPLES:-3}"; TIERS=0; ABLATE=0; UPDATE_BASELINE=0; QUIET=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --set)              SET_ARG="${2:?--set needs a value}"; shift 2 ;;
     --model)            MODEL="${2:?--model needs a value}"; shift 2 ;;
+    --samples)          SAMPLES="${2:?--samples needs a value}"; shift 2 ;;
     --tiers)            TIERS=1; shift ;;
     --ablate)           ABLATE=1; shift ;;
     --update-baseline)  UPDATE_BASELINE=1; shift ;;
     -q|--quiet)         QUIET=1; shift ;;
-    -h|--help)          sed -n '2,30p' "$0"; exit 0 ;;
+    -h|--help)          sed -n '2,37p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 64 ;;
   esac
 done
+
+case "$SAMPLES" in ''|*[!0-9]*|0) echo "--samples must be a positive integer, got '$SAMPLES'" >&2; exit 64 ;; esac
+
+# A finding is a severity-tagged line; a clean grade says so in the instructed words.
+FINDING_RE='\[(BLOCKER|WARNING|CAVEAT)\]'
+CLEAN_SENTINEL="NO FINDINGS"
 
 [ -f "$RUBRIC" ] || { echo "missing $RUBRIC" >&2; exit 1; }
 command -v claude >/dev/null 2>&1 || { echo "the 'claude' CLI is not on PATH" >&2; exit 1; }
@@ -86,34 +100,60 @@ $(cat "$case_file")"
 === MATERIAL (${label}) ===
 $(cat "$case_file")"
   fi
-  claude -p --model "$model" "$prompt" 2>/dev/null
+  # Execution and evaluation are separate outcomes. Plain-text output made them
+  # one: an empty reply or "Not logged in" carried no finding line, so a clean
+  # fixture scored PASS on a grader that never ran. The JSON envelope says
+  # whether the run succeeded; anything short of a non-empty successful result
+  # returns 1 with the reason on stderr, and the caller records ERROR.
+  local raw rc
+  raw=$(claude -p --output-format json --model "$model" "$prompt" 2>/dev/null); rc=$?
+  printf '%s' "$raw" | python3 -c '
+import json, sys
+rc = int(sys.argv[1])
+raw = sys.stdin.read()
+try:
+    d = json.loads(raw)
+except ValueError:
+    d = None
+if not isinstance(d, dict):
+    sys.exit(f"exit {rc}, not a JSON result: {raw.strip()[:120]!r}")
+text = d.get("result")
+if rc != 0 or d.get("is_error") or d.get("subtype") != "success":
+    sys.exit("exit %d, is_error=%s, subtype=%s: %r" % (rc, d.get("is_error"), d.get("subtype"), str(text)[:120]))
+if not isinstance(text, str) or not text.strip():
+    sys.exit("empty result")
+sys.stdout.write(text)
+' "$rc"
 }
 
 # matched <output> <expected_pattern_or_NONE> — 0 if the fixture's expectation holds.
 matched() {
   local out="$1" want="$2"
   if [ "$want" = "NONE" ]; then
-    # Precision fixture: no severity-tagged finding may appear.
-    ! printf '%s' "$out" | grep -qE '\[(BLOCKER|WARNING|CAVEAT)\]'
+    # Precision fixture: no finding line may appear, AND the grader must say so
+    # in the instructed words — silence is not a clean grade.
+    ! printf '%s' "$out" | grep -qE "$FINDING_RE" && printf '%s' "$out" | grep -qF "$CLEAN_SENTINEL"
   else
-    printf '%s' "$out" | grep -qE "$want"
+    # Per finding line, not the whole output: a key that matched anywhere let
+    # prose ("the password is read from env, fine") score as a catch.
+    # scripts/lint_golden_keys.py keeps keys anchored to that shape.
+    printf '%s\n' "$out" | grep -E "$FINDING_RE" | grep -qE "$want"
   fi
 }
-
-# has_finding <output> — 0 if any severity-tagged finding is present.
-has_finding() { printf '%s' "$1" | grep -qE '\[(BLOCKER|WARNING|CAVEAT)\]'; }
 
 results_json="["
 first_row=1
 overall_miss=0
-declare -a set_names=() set_pass=() set_total=()
+overall_error=0
+ERR_FILE=$(mktemp "${TMPDIR:-/tmp}/replay-err.XXXXXX"); trap 'rm -f "$ERR_FILE"' EXIT
+declare -a set_names=() set_pass=() set_total=() set_flaky=() set_hits=() set_draws=()
 
 for gset in $SETS; do
   dir_set="$GOLDEN_ROOT/$gset"
   [ -d "$dir_set" ] || { echo "SKIP set '$gset' (no $dir_set)"; continue; }
 
   echo "── $gset"
-  s_pass=0; s_total=0
+  s_pass=0; s_total=0; s_flaky=0; s_hits=0; s_draws=0
 
   for dir in "$dir_set"/*/; do
     [ -d "$dir" ] || continue
@@ -132,46 +172,84 @@ for gset in $SETS; do
       s_total=$((s_total+1)); overall_miss=$((overall_miss+1)); continue
     fi
 
-    out=$(grade "$case_file" "$label" "$MODEL" 1)
-    s_total=$((s_total+1))
-    if matched "$out" "$want"; then
-      verdict=pass; s_pass=$((s_pass+1)); echo "PASS  $label"
-    else
-      verdict=miss; overall_miss=$((overall_miss+1))
-      echo "MISS  $label — expected /$want/, got:"
-      printf '%s\n' "$out" | sed 's/^/      /' | head -8
+    # pass^k: N independent samples; the fixture passes only if every one holds.
+    hits=0; errs=0; first_bad=""
+    for _i in $(seq 1 "$SAMPLES"); do
+      if ! out=$(grade "$case_file" "$label" "$MODEL" 1 2>"$ERR_FILE"); then
+        echo "ERROR $label — grader did not produce a result: $(cat "$ERR_FILE")"
+        errs=$((errs+1)); continue
+      fi
+      if matched "$out" "$want"; then hits=$((hits+1))
+      elif [ -z "$first_bad" ]; then first_bad="$out"; fi
+    done
+    if [ "$errs" -gt 0 ]; then
+      # Not a miss and not a pass: the grader did not run. Kept out of the rates.
+      overall_error=$((overall_error+errs)); continue
     fi
+    s_total=$((s_total+1))
+    if [ "$hits" -eq "$SAMPLES" ]; then
+      verdict=pass; s_pass=$((s_pass+1)); echo "PASS  $label  ($hits/$SAMPLES)"
+    else
+      overall_miss=$((overall_miss+1))
+      if [ "$hits" -gt 0 ]; then verdict=flaky; s_flaky=$((s_flaky+1)); tag="FLAKY"
+      else verdict=miss; tag="MISS "; fi
+      echo "$tag $label  ($hits/$SAMPLES) — expected /$want/, a failing sample:"
+      printf '%s\n' "$first_bad" | sed 's/^/      /' | head -8
+    fi
+    s_hits=$((s_hits+hits)); s_draws=$((s_draws+SAMPLES))
 
     # --- optional probes ------------------------------------------------------
     cheap_caught="null"; ablate_caught="null"
     if [ "$TIERS" = "1" ] && [ -n "${GRADER_MODEL_CHEAP:-}" ]; then
-      out_probe=$(grade "$case_file" "$label" "$GRADER_MODEL_CHEAP" 1)
-      if matched "$out_probe" "$want"; then cheap_caught=true; else cheap_caught=false; fi
+      if ! out_probe=$(grade "$case_file" "$label" "$GRADER_MODEL_CHEAP" 1 2>"$ERR_FILE"); then
+        echo "ERROR $label (cheap tier) — $(cat "$ERR_FILE")"; overall_error=$((overall_error+1))
+      elif matched "$out_probe" "$want"; then cheap_caught=true; else cheap_caught=false; fi
     fi
     if [ "$ABLATE" = "1" ] && [ "$gset" != "clean" ]; then
       # Ablation is meaningless for clean fixtures: with no rubric a model has
       # nothing to be silent about, so "findings" there measure nothing.
-      out_probe=$(grade "$case_file" "$label" "$MODEL" 0)
-      if has_finding "$out_probe"; then ablate_caught=true; else ablate_caught=false; fi
+      #
+      # Judged by the SAME bar as the rubric run — the fixture's key, not "any
+      # finding appeared": fixtures are deliberately broken, so an unaided reviewer
+      # emits *some* finding almost always, which marked every rule REDUNDANT.
+      # Probes are one sample each: they classify rules, they do not set rates.
+      if ! out_probe=$(grade "$case_file" "$label" "$MODEL" 0 2>"$ERR_FILE"); then
+        echo "ERROR $label (no rubric) — $(cat "$ERR_FILE")"; overall_error=$((overall_error+1))
+      elif matched "$out_probe" "$want"; then ablate_caught=true; else ablate_caught=false; fi
     fi
 
     [ "$first_row" = "1" ] || results_json+=","
     first_row=0
     results_json+=$(python3 -c '
 import json,sys
-print(json.dumps({"set":sys.argv[1],"fixture":sys.argv[2],"verdict":sys.argv[3],
-                  "cheap_caught":json.loads(sys.argv[4]),
-                  "caught_without_rubric":json.loads(sys.argv[5])}))' \
-      "$gset" "$name" "$verdict" "$cheap_caught" "$ablate_caught")
+row = {"set":sys.argv[1],"fixture":sys.argv[2],"verdict":sys.argv[3],
+       "hits":int(sys.argv[6]),"samples":int(sys.argv[7]),
+       "cheap_caught":json.loads(sys.argv[4]),
+       "caught_without_rubric":json.loads(sys.argv[5])}
+# A failing sample is kept: it is the evidence scripts/audit_answer_keys.py needs
+# to decide whether the grader or the key was wrong.
+if sys.argv[3] != "pass":
+    row["output"] = sys.argv[8][:4000]
+print(json.dumps(row))' \
+      "$gset" "$name" "$verdict" "$cheap_caught" "$ablate_caught" "$hits" "$SAMPLES" "$first_bad")
   done
 
-  echo "      $gset: ${s_pass}/${s_total}"
+  echo "      $gset: pass^$SAMPLES ${s_pass}/${s_total}  (flaky $s_flaky, per-sample ${s_hits}/${s_draws})"
   echo
   set_names+=("$gset"); set_pass+=("$s_pass"); set_total+=("$s_total")
+  set_flaky+=("$s_flaky"); set_hits+=("$s_hits"); set_draws+=("$s_draws")
 done
 results_json+="]"
 
 # --- report, baseline comparison, run log --------------------------------------
+# A run with any grader error measured nothing reliable: the rates would mix
+# graded fixtures with skipped ones. No baseline, no run log, non-zero exit.
+if [ "$overall_error" -gt 0 ]; then
+  echo "INVALID RUN: $overall_error grader call(s) failed (not logged in? network? quota?)."
+  echo "No baseline written, nothing appended to the run log. Fix the grader and re-run."
+  exit 2
+fi
+
 sets_json=$(python3 - "${set_names[@]:-}" <<'EOF'
 import json, sys
 names = sys.argv[1:]
@@ -180,8 +258,10 @@ EOF
 )
 pass_json=$(printf '%s\n' "${set_pass[@]:-}" | python3 -c 'import json,sys;print(json.dumps([int(x) for x in sys.stdin.read().split()]))')
 total_json=$(printf '%s\n' "${set_total[@]:-}" | python3 -c 'import json,sys;print(json.dumps([int(x) for x in sys.stdin.read().split()]))')
+extra_json=$(python3 -c 'import json,sys; f,h,d=(sys.argv[1].split(),sys.argv[2].split(),sys.argv[3].split()); print(json.dumps([{"flaky":int(a),"hits":int(b),"draws":int(c)} for a,b,c in zip(f,h,d)]))' \
+  "${set_flaky[*]:-}" "${set_hits[*]:-}" "${set_draws[*]:-}")
 
-RESULTS="$results_json" SETS_J="$sets_json" PASS_J="$pass_json" TOTAL_J="$total_json" \
+RESULTS="$results_json" SETS_J="$sets_json" PASS_J="$pass_json" TOTAL_J="$total_json" EXTRA_J="$extra_json" SAMPLES="$SAMPLES" \
 MODEL="$MODEL" CHEAP="${GRADER_MODEL_CHEAP:-}" RUBRIC_SHA="$RUBRIC_SHA" \
 BASELINE="$BASELINE" STORE_DIR="$STORE_DIR" DIRTY="$dirty" \
 TIERS="$TIERS" ABLATE="$ABLATE" UPDATE="$UPDATE_BASELINE" QUIET="$QUIET" python3 - <<'EOF'
@@ -191,12 +271,22 @@ res    = json.loads(os.environ["RESULTS"])
 names  = json.loads(os.environ["SETS_J"])
 passes = json.loads(os.environ["PASS_J"])
 totals = json.loads(os.environ["TOTAL_J"])
-rates  = {n: {"pass": p, "total": t} for n, p, t in zip(names, passes, totals)}
+extra  = json.loads(os.environ["EXTRA_J"])
+k      = int(os.environ["SAMPLES"])
+# "pass" is pass^k: fixtures whose every sample held. flaky/hits/draws keep the
+# per-sample read beside it, so a rate that holds only on average is visible.
+rates  = {n: {"pass": p, "total": t, **e} for n, p, t, e in zip(names, passes, totals, extra)}
 
 tp, tt = sum(passes), sum(totals)
-print(f"catch-rate: {tp}/{tt}" + ("" if tt else " (no fixtures)"))
+print(f"catch-rate (pass^{k}): {tp}/{tt}" + ("" if tt else " (no fixtures)"))
 for n in names:
-    print(f"  {n:<9} {rates[n]['pass']}/{rates[n]['total']}")
+    r = rates[n]
+    print(f"  {n:<9} {r['pass']}/{r['total']}  flaky {r['flaky']}  per-sample {r['hits']}/{r['draws']}")
+flaky = [f"{r['set']}/{r['fixture']} {r['hits']}/{r['samples']}" for r in res if r["verdict"] == "flaky"]
+if flaky:
+    print("flaky (some samples hold, some do not — the rule is not load-bearing yet):")
+    for f in flaky:
+        print(f"  {f}")
 
 # --- decay classification (only meaningful with the probes on) ----------------
 if os.environ["TIERS"] == "1" or os.environ["ABLATE"] == "1":
@@ -205,10 +295,12 @@ if os.environ["TIERS"] == "1" or os.environ["ABLATE"] == "1":
     for r in res:
         if r["set"] == "clean":
             continue
-        pinned = "yes" if r["verdict"] == "pass" else "NO"
+        pinned = {"pass": "yes", "flaky": f"{r['hits']}/{r['samples']}"}.get(r["verdict"], "NO")
         cheap  = {True: "yes", False: "no", None: "–"}[r["cheap_caught"]]
         abl    = {True: "yes", False: "no", None: "–"}[r["caught_without_rubric"]]
-        if r["verdict"] != "pass":
+        if r["verdict"] == "flaky":
+            verdict = f"FLAKY — fires {r['hits']}/{r['samples']}; not load-bearing yet"
+        elif r["verdict"] != "pass":
             verdict = "RUBRIC MISS — the rule does not fire"
         elif r["caught_without_rubric"] is True:
             verdict = "REDUNDANT — the model catches it unaided; decay candidate"
@@ -228,6 +320,7 @@ if os.environ["UPDATE"] == "1":
     bpath.write_text(json.dumps({
         "updated": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d"),
         "model": os.environ["MODEL"],
+        "samples": k,
         "rubric_sha256": os.environ["RUBRIC_SHA"],
         "sets": rates,
     }, indent=1) + "\n")
@@ -241,6 +334,9 @@ elif bpath.exists():
             print(f"  ! baseline was graded by '{base_model}', this run by '{os.environ['MODEL']}' —")
             print("    the deltas below mix a rubric change with a model change and attribute")
             print("    neither. Re-run 'make accept-rubric' on the current pin before reading them.")
+        if base.get("samples", 1) != k:
+            print(f"  ! baseline was pass^{base.get('samples', 1)}, this run is pass^{k} — a stricter k")
+            print("    lowers the rate with no rubric change. Re-run 'make accept-rubric' at this k.")
         for n in names:
             b = base.get("sets", {}).get(n)
             if not b:
@@ -269,6 +365,7 @@ with (store / "replay.jsonl").open("a") as fh:
     fh.write(json.dumps({
         "ts": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "model": os.environ["MODEL"],
+        "samples": k,
         "cheap_model": os.environ["CHEAP"] if os.environ["TIERS"] == "1" else None,
         "ablation": os.environ["ABLATE"] == "1",
         "rubric_sha256": os.environ["RUBRIC_SHA"],
