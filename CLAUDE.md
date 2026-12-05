@@ -84,6 +84,6 @@ A rubric change lands only if `held-in` improves and `held-out` does not regress
 
 ## What the measurement is for
 
-Two halves, two questions, and now two files. Sessions, prompts, tokens and tool mix (`telemetry_report.py`, `make report`) say the harness is being **used**. The harness-health panel (`harness_health.py`, `make health`) — per-set catch-rate and its trend, escapes since the last rubric change, stamped grades, dead-weight candidates, loop-closure ratios — says whether it **works**. Activity is not progress; if only the first half moves, the loop is leaking.
+Two halves, two questions, and now two files. Sessions, prompts, tokens and tool mix (`telemetry_report.py`, `make report`) say the harness is being **used**. The harness-health panel (`harness_health.py`, `make health`) — per-set catch-rate and its trend, escapes since the last rubric change, stamped grades, dead-weight candidates, loop-closure ratios, docs against code — says whether it **works**. Activity is not progress; if only the first half moves, the loop is leaking.
 
 The split is at the file level on purpose. The activity half is generic agent observability and carries a decay curve — delete it when the platform measures this better, and `make health` keeps working. The health half is computed from this project's rubric and golden set; nothing outside the project can produce it. Keep that seam intact when editing either file.

@@ -591,6 +591,39 @@ if printf '%s' "$got" | grep -q 'review overhead: 1.5 stamp(s) per push' && prin
   ok "health-prints-review-overhead-and-key-audit"
 else bad "health-prints-review-overhead-and-key-audit" "$(printf '%s' "$got" | head -5)"; fi
 
+# --- growth: docs against code in the health panel ------------------------------
+# growth_case <docs-added> <code-added> — a repo with one commit 60 days old and one now
+growth_case() {
+  local g; g=$(mktemp -d "${TMPDIR:-/tmp}/harness-growth.XXXXXX"); SCRATCHES+=("$g")
+  mkdir -p "$g/scripts" "$g/src" "$g/docs"
+  printf 'PROTECTED_PATHS="src"\n' > "$g/scripts/harness.conf"
+  seq 1 10 > "$g/src/app.txt"; seq 1 5 > "$g/docs/a.md"
+  git -C "$g" init -q; git -C "$g" config user.email t@t; git -C "$g" config user.name t
+  git -C "$g" add -A
+  local old_date="$(( $(date +%s) - 60 * 86400 )) +0000"
+  GIT_AUTHOR_DATE="$old_date" GIT_COMMITTER_DATE="$old_date" git -C "$g" commit -qm old
+  seq 1 "$1" >> "$g/docs/a.md"; seq 1 "$2" >> "$g/src/app.txt"
+  git -C "$g" commit -qam new
+  (cd "$SRC_ROOT/scripts" && CLAUDE_PROJECT_DIR="$g" python3 -c '
+import io, contextlib, harness_health as hh
+h = {"latest": None, "newest": None, "invariants": None, "growth": hh.growth_status(), "escapes": [], "grades": [],
+     "blocker_grades": 0, "caveats": 0, "redundant": [], "frontier_only": [], "key_audit": {}}
+lc = {"pushes": 0, "graduate_per_start": None, "starts": 0, "checkpoints": 0, "checkpoint_per_session": 0, "graduates": 0}
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    try: hh.health_report(h, lc)
+    except Exception as e: print("EXC", e)
+print(buf.getvalue())' 2>&1)
+}
+got=$(growth_case 20 2)
+if printf '%s' "$got" | grep -q 'docs:code: 25 / 12 lines (2.1x); over 30 days docs +20, code +2' \
+   && printf '%s' "$got" | grep -q 'docs grew faster than the code'; then ok "health-growth-flags-docs-outgrowing-code"
+else bad "health-growth-flags-docs-outgrowing-code" "$(printf '%s' "$got" | grep -iE 'docs|EXC' | head -3)"; fi
+got=$(growth_case 2 20)
+if printf '%s' "$got" | grep -q 'docs +2, code +20' && ! printf '%s' "$got" | grep -q 'docs grew faster'; then
+  ok "health-growth-quiet-when-code-leads"
+else bad "health-growth-quiet-when-code-leads" "$(printf '%s' "$got" | grep -iE 'docs|EXC' | head -3)"; fi
+
 echo
 echo "harness self-tests: ${pass} passed, ${fail} failed"
 [ "$fail" -eq 0 ]

@@ -91,6 +91,7 @@ Tell the user:
 - **Destination** — path of the new or updated doc
 - **What was added** — one or two bullets of the durable content moved
 - **What was dropped** — any WIP content intentionally left behind (hypotheses that didn't pan out, session narrative)
+- **Net growth** — lines added and removed over the task's commits, code and docs apart (`git diff --shortstat <base>..HEAD -- <paths>`), and any budget it moved (`make budgets`). Growth with nothing removed is stated, with the reason, not left for a review to find
 - **Tracker state** — artifact deleted / issue closed / ticket transitioned
 - **Index** — rebuilt, or note it's not applicable
 

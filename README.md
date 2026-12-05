@@ -95,7 +95,7 @@ Then, inside the session:
 3. **Calibrate**: `make replay` — the three sets replay through the pinned grader, each fixture `REPLAY_SAMPLES` times, and print per-set **pass^k** rates plus any FLAKY fixture; `make accept-rubric` records them as your baseline. A MISS may be the key's fault — `make audit-keys` asks a blind judge.
 4. **See the gate work**: `make seed-violation`, ask Claude to commit and push — the hook blocks; `/review` finds the `[BLOCKER]`; fix, re-review, push. Try `touch .claude/grade-ok`, a `Write` to it, or a bare `grade-marker.sh stamp` — all three refused, and `make test-harness` proves it stays that way. Then `make reset && make seed-twin-violation`: a new environment config that `/review` grades clean — nothing in the file is wrong on its own — and the invariant gate still blocks the push, because its twins set a key it does not.
 5. **Work the loop**: `start work` → … → `checkpoint`. Failures the rubric missed get logged as escapes and become proposed rules + fixtures; finished WIP graduates into permanent docs; `transcript-mine` feeds recurring corrections back into `CLAUDE.md`/`CONTRACT.md`.
-6. **Read the health panel**: `make health` — the harness measuring itself (catch-rate trend, escapes since the last rubric change, dead-weight candidates, loop-closure ratios), not measuring your activity. `make report` prints your activity first and appends the same panel.
+6. **Read the health panel**: `make health` — the harness measuring itself (catch-rate trend, escapes since the last rubric change, dead-weight candidates, loop-closure ratios, docs against code), not measuring your activity. `make report` prints your activity first and appends the same panel.
 
 ---
 

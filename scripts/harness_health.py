@@ -100,6 +100,43 @@ def invariant_status():
     }
 
 
+DOC_PATHS = ["CLAUDE.md", "README.md", "LEXICON.md", "CONTRACT.md", "docs"]
+
+
+def growth_status(days=30):
+    """Docs against code, now and `days` ago, in non-blank committed lines.
+
+    The 3+1 docs are written by the same loop that writes the code, and nothing in
+    a diff says the docs are outgrowing what they describe; a sibling project found
+    its docs at 1.4x its code only on a review it ran by hand. Code is the
+    PROTECTED_PATHS; docs are the Orientation files and docs/. Committed state
+    (HEAD and the last commit before the window), so the numbers are re-readable.
+    """
+    conf = WORKSPACE / "scripts" / "harness.conf"
+    m = re.search(r'^PROTECTED_PATHS="?([^"\n]*)"?', conf.read_text(encoding="utf-8"), re.M) if conf.exists() else None
+    code_paths = m.group(1).split() if m else []
+    if not code_paths:
+        return None
+
+    def lines(rev, paths):
+        proc = subprocess.run(["git", "-C", str(WORKSPACE), "grep", "-I", "-c", "-e", "[^[:space:]]", rev, "--", *paths],
+                              capture_output=True, text=True)
+        if proc.returncode not in (0, 1):
+            return None
+        return sum(int(l.rsplit(":", 1)[1]) for l in proc.stdout.splitlines() if ":" in l)
+
+    head = subprocess.run(["git", "-C", str(WORKSPACE), "rev-parse", "--verify", "-q", "HEAD"],
+                          capture_output=True, text=True).stdout.strip()
+    if not head:
+        return None
+    then = subprocess.run(["git", "-C", str(WORKSPACE), "rev-list", "-1", f"--before={days} days ago", "HEAD"],
+                          capture_output=True, text=True).stdout.strip()
+    out = {"days": days, "docs": lines(head, DOC_PATHS), "code": lines(head, code_paths)}
+    if then and then != head:
+        out.update(docs_then=lines(then, DOC_PATHS), code_then=lines(then, code_paths))
+    return out
+
+
 def harness_health(days=None):
     cutoff = cutoff_for(days)
     replays = [r for r in load_jsonl(TDIR / "replay.jsonl") if within(r.get("ts"), cutoff)]
@@ -162,6 +199,7 @@ def harness_health(days=None):
         "escapes_open": len(open_escapes),
         "escapes_addressed": [(e, addressed[e["ts"]]) for e in escapes if e["ts"] in addressed],
         "invariants": invariant_status(),
+        "growth": growth_status(),
         "blocker_grades": sum(1 for g in grades if g.get("blocker")),
         "caveats": sum(g.get("caveat") or 0 for g in grades),
         "redundant": redundant,
@@ -252,6 +290,20 @@ def health_report(h, lc):
             if inv["retro"] and not inv["retro_history"]:
                 print("  ! every retro row is a fixture — no invariant has yet been shown to catch a real")
                 print("    escape here; add hit/clear rows on the commits that shipped and fixed one")
+
+    g = h.get("growth")
+    if g and g.get("docs") is not None and g.get("code") is not None:
+        ratio = lambda d, c: f"{d / c:.1f}x" if c else "n/a"
+        line = f"docs:code: {g['docs']:,} / {g['code']:,} lines ({ratio(g['docs'], g['code'])})"
+        if g.get("docs_then") is not None and g.get("code_then") is not None:
+            dd, dc = g["docs"] - g["docs_then"], g["code"] - g["code_then"]
+            line += f"; over {g['days']} days docs {dd:+,}, code {dc:+,}"
+            print(line)
+            if dd > 0 and dd > max(dc, 0):
+                print("  ! the docs grew faster than the code they describe — read `make budgets` and what the")
+                print("    last closes removed (graduate's net growth)")
+        else:
+            print(line)
 
     n_esc = len(h["escapes"])
     if n_esc:

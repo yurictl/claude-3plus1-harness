@@ -9,8 +9,8 @@
         "CONTRACT.md"
       ],
       "base": 1528,
-      "cap": 1589,
-      "raised": "2026-12-05 INV-DOC-QUOTES named in Gate behavior, owner"
+      "cap": 1592,
+      "raised": "2026-12-05 docs against code named in the health panel, owner"
     },
     "skill words": {
       "count": "words",
@@ -18,7 +18,8 @@
         ".claude/skills/**/*.md"
       ],
       "base": 10576,
-      "cap": 10576
+      "cap": 10686,
+      "raised": "2026-12-05 start-work asks what a change removes, graduate reports net growth (ADR-001, 05-12), owner"
     },
     "rubric rules": {
       "count": "matches",

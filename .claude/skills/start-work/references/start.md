@@ -47,9 +47,10 @@ Reason through, in writing:
 2. **Constraints.** What do operational docs and decisions tell us we must not break or must follow?
 3. **Validation strategy.** How will we know it's done? Be concrete — a test, a CI check, a `terraform plan` delta, a curl command, a Jira acceptance criterion. If you cannot name a check, escalate to the user before continuing.
 4. **Invariants at risk.** The check above says what must become true; separately name what must *stay* true — properties of the system that hold today and that this change could break from outside its own diff: sibling or twin configurations, consumers of what is being renamed or removed, rendered or derived output, permissions something live still relies on. For each, say whether an existing check already enforces it (here: `make invariants`, `scripts/invariants/registry.tsv`). If none does, it becomes an acceptance check for this task or a candidate for the registry. Run `make invariants` now, so a red gate at push time is attributable — a tree that was already red is not this task's violation. Skip this for changes that cannot reach beyond their own diff.
-5. **Risk and blast radius.** Anything destructive, hard to reverse, or visible to others? Flag now, not later.
+5. **What this removes.** If the change adds a mechanism, setting or mode that supersedes one already there, it removes the old one in the same task, or names the question the old one still answers. "Nothing" is a valid answer; an unasked question is not. Read `make budgets` for what is near its cap.
+6. **Risk and blast radius.** Anything destructive, hard to reverse, or visible to others? Flag now, not later.
 
-Output a short pre-flight summary to the user (3–5 bullets) covering: chosen tracker, overlap result, key constraints, validation strategy, invariants at risk (when any), any risks.
+Output a short pre-flight summary to the user (3–5 bullets) covering: chosen tracker, overlap result, key constraints, validation strategy, invariants at risk (when any), what this removes, any risks.
 
 ### 5. Create the tracking artifact
 
@@ -62,6 +63,7 @@ Pre-load the artifact with what you gathered:
 - Goal: derived from the ticket / acceptance criteria, not invented
 - Hypotheses (if the artifact format has them): explicit, checkable
 - Validation criteria: the concrete checks from step 4
+- What this removes: from step 5
 
 Do not pre-fill data sections with speculation. Leave "evidence collected" empty for the work to fill.
 
