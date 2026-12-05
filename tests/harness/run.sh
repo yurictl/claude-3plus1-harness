@@ -494,7 +494,7 @@ else bad "key-audit-records-verdict-per-miss" "rc=$rc out=$out"; fi
 # with_docs <scratch> — register the docs invariants over a minimal consistent tree.
 with_docs() {
   grep '^INV-DOC-' "$SRC_ROOT/scripts/invariants/registry.tsv" >> "$1/scripts/invariants/registry.tsv"
-  printf '# Project\n\n| Rubric | `docs/operations/conventions.md` |\n| Grade | `scripts/grade-marker.sh` |\n' > "$1/CLAUDE.md"
+  printf '# Project\n\n<!-- roster:begin cap=200 -->\n| Rubric | `docs/operations/conventions.md` |\n| Grade | `scripts/grade-marker.sh` |\n<!-- roster:end -->\n' > "$1/CLAUDE.md"
   printf -- '---\ntitle: "Conventions"\nsummary: "the rubric"\nstatus: active\nupdated: "2026-12-05"\n---\n# Conventions\n' > "$1/docs/operations/conventions.md"
   git -C "$1" add -A && git -C "$1" commit -qm "docs and their invariants"
   git -C "$1" update-ref refs/remotes/origin/main HEAD

@@ -8,8 +8,8 @@ test-harness:      ## the gate's own regression suite (no LLM, no network, secon
 invariants:        ## state invariants over the whole tree (what the push gate runs; no LLM)
 	@python3 scripts/check_invariants.py
 
-docs-check:        ## the docs invariants alone: references resolve, frontmatter present (no LLM)
-	@python3 scripts/check_invariants.py --only INV-DOC-REFS,INV-DOC-FRONTMATTER
+docs-check:        ## the docs invariants alone: references resolve, frontmatter present, roster rows are pointers (no LLM)
+	@python3 scripts/check_invariants.py --only INV-DOC-REFS,INV-DOC-FRONTMATTER,INV-DOC-INDEX-ROWS
 
 budgets:           ## growth budgets: count / cap per row of scripts/invariants/budgets.json
 	@python3 scripts/invariants/budgets.py . --table
