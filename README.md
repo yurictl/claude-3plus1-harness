@@ -56,6 +56,7 @@ scripts/
   invariants/doc-refs.py           the docs layer: links, fragments, backticked repo paths resolve (`make docs-check`)
   invariants/doc-frontmatter.py    the docs layer: every docs/ file sets title, summary, status, updated
   invariants/doc-index-rows.py     the docs layer: a roster row (<!-- roster:begin cap=N -->) is a pointer, at most N bytes
+  invariants/doc-quotes.py         the docs layer: a block under <!-- quoted from PATH --> is in PATH verbatim
   invariants/comment-narration.py  product comments state the code, not the session ("this PR…", "since ADR-7…")
   invariants/budgets.{py,json}     growth caps with a ratchet: a raise needs a dated, reasoned, signed note (`make budgets`)
   invariants/exceptions.tsv        reasoned waivers (a whole-state check has no diff line for `# reason:`)
@@ -132,7 +133,17 @@ An invariant is a one-line property of the whole state, checked by code over the
 | `scripts/invariants/exceptions.tsv` | a waiver is a row with a reason — a whole-state check has no diff line to hang `# reason:` on. A waiver that matches no violation is itself a violation; dropping it is a tightening and may ride with the fix |
 | `tests/invariants/retro.tsv` | the invariant's proof: a commit that shipped its escape must report it (`hit`), the fix must not (`clear`), a tree the check cannot judge must refuse (`error`) |
 
-No model in the path, so no anchor, no golden set and no catch-*rate*: a retro row holds or the check is wrong. The registry, its waivers and the retro set are calibration material — adding a waiver in the same push as the violation it waives is the weakened-test pattern, and blocked as such. Ships with one example to replace (`INV-ENV-KEY-PARITY` over `src/env/`) and the rest to keep: the docs layer's `INV-DOC-REFS`, `INV-DOC-FRONTMATTER` and `INV-DOC-INDEX-ROWS` (`make docs-check`), `INV-COMMENT-NARRATION`, `INV-BUDGETS`, since the 3+1 docs rot like code — `/graduate` moves files, and a reference to a moved file breaks silently in the document read first. All are proven by fixture trees, near-miss look-alikes included; `make health` says so until a retro row points at a real commit.
+The check contract, as the runner states it:
+
+<!-- quoted from scripts/check_invariants.py -->
+```text
+  stdout  one violation per line: <subject><TAB><detail>
+  exit 0  the invariant holds (and stdout is empty)
+  exit 1  violated
+  other   could not run — never read as a pass
+```
+
+No model in the path, so no anchor, no golden set and no catch-*rate*: a retro row holds or the check is wrong. The registry, its waivers and the retro set are calibration material — adding a waiver in the same push as the violation it waives is the weakened-test pattern, and blocked as such. Ships with one example to replace (`INV-ENV-KEY-PARITY` over `src/env/`) and the rest to keep: the docs layer's `INV-DOC-REFS`, `INV-DOC-FRONTMATTER`, `INV-DOC-INDEX-ROWS` and `INV-DOC-QUOTES` (`make docs-check`), `INV-COMMENT-NARRATION`, `INV-BUDGETS`, since the 3+1 docs rot like code — `/graduate` moves files, and a reference to a moved file breaks silently in the document read first. All are proven by fixture trees, near-miss look-alikes included; `make health` says so until a retro row points at a real commit.
 
 The write-back order changes with it: at `/checkpoint` the first question about an escape is *which property of the state should have held?* — and `start work` asks it before the change, when it is still cheap: what must **stay** true, next to what must become true.
 

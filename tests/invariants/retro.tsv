@@ -41,3 +41,10 @@ fixture:narr-clean	INV-COMMENT-NARRATION	*	clear	a comment that states the prope
 fixture:narr-near-miss	INV-COMMENT-NARRATION	*	clear	look-alikes that are not breaks: 'the plan cache', 'this planner', 'before 3 retries', 'this plan' in a value, narration in docs/wip (its home)
 fixture:narr-near-miss-mutant	INV-COMMENT-NARRATION	this task	hit	the near-miss tree with one narrating comment — proves the clear row above is not vacuous
 fixture:narr-no-protected	INV-COMMENT-NARRATION	*	error	protected paths name nothing in the tree — nothing examined is not clear
+fixture:quotes-drifted	INV-DOC-QUOTES	scripts/deploy.sh	hit	the script's retry limit changed; the runbook still shows the old one
+fixture:quotes-missing-file	INV-DOC-QUOTES	scripts/deploy.sh	hit	the quoted script was renamed
+fixture:quotes-no-fence	INV-DOC-QUOTES	scripts/deploy.sh	hit	a marker vouching for nothing
+fixture:quotes-clean	INV-DOC-QUOTES	*	clear	a quote of the middle of a file, verbatim
+fixture:quotes-near-miss	INV-DOC-QUOTES	*	clear	look-alikes that are not breaks: a quote inside a list item (indented), a marker quoted in prose, a marker inside fenced code
+fixture:quotes-near-miss-mutant	INV-DOC-QUOTES	scripts/deploy.sh	hit	the near-miss tree with one doubled space in the indented quote — byte for byte means it
+fixture:quotes-no-marker	INV-DOC-QUOTES	*	error	no quote marked — nothing examined is not clear

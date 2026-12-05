@@ -9,8 +9,8 @@
         "CONTRACT.md"
       ],
       "base": 1528,
-      "cap": 1575,
-      "raised": "2026-12-05 the map split into pointers, the docs and narration invariants named in Gate behavior, owner"
+      "cap": 1589,
+      "raised": "2026-12-05 INV-DOC-QUOTES named in Gate behavior, owner"
     },
     "skill words": {
       "count": "words",
@@ -36,8 +36,8 @@
       ],
       "pattern": "^INV-",
       "base": 4,
-      "cap": 6,
-      "raised": "2026-12-05 INV-DOC-INDEX-ROWS and INV-COMMENT-NARRATION (ADR-001, 05-12 amendment), owner"
+      "cap": 7,
+      "raised": "2026-12-05 INV-DOC-QUOTES (ADR-001, 05-12 amendment), owner"
     },
     "open WIP files": {
       "count": "files",
