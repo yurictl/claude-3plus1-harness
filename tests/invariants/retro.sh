@@ -21,6 +21,9 @@ while IFS=$'\t' read -r ref inv match expect note; do
                  mkdir -p "$tree"
                  git -C "$ROOT" archive "$ref" | tar -x -C "$tree" 2>/dev/null \
                    || { fail=$((fail+1)); printf 'FAIL %-26s %s: cannot extract this ref\n' "$ref" "$inv"; continue; }
+                 # A work tree, as the check sees it at push time: .gitignore applies,
+                 # and checks that ask git (ls-files, check-ignore) can run.
+                 git -C "$tree" init -q && git -C "$tree" add -A
                fi ;;
   esac
   out=$(python3 "$ROOT/scripts/check_invariants.py" --root "$tree" --only "$inv" --json 2>&1); rc=$?

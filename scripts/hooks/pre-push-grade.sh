@@ -128,11 +128,19 @@ if [ -z "$changed" ] && [ -z "$base" ]; then
   changed=$(find $PROTECTED_PATHS -type f 2>/dev/null | sed '/^$/d' | sort -u)
 fi
 
-[ -z "$changed" ] && exit 0
+# Invariants have their own trigger: INVARIANT_PATHS may reach past the protected
+# paths (the docs invariants watch docs/ and every path a doc names), and a push
+# touching only those still has a state to check — just no grade to demand.
+# shellcheck disable=SC2086
+inv_changed=$(changed_in ${INVARIANT_PATHS:-$PROTECTED_PATHS})
+
+[ -z "$changed" ] && [ -z "$inv_changed" ] && exit 0
 
 # --- Gate 2: weakened-test gate ------------------------------------------------
+# Only a push that changes the product can weaken its own tests.
 # shellcheck disable=SC2086
-calibration=$(changed_in $CALIBRATION_PATHS)
+calibration=""
+[ -n "$changed" ] && calibration=$(changed_in $CALIBRATION_PATHS)
 # Dropping a waiver is a tightening, not a weakening: when the waivers file only
 # LOST rows against the baseline, it may travel with the product fix that made
 # them stale (check_invariants.py fails on a stale waiver, so the fix push would
@@ -162,8 +170,7 @@ fi
 # WHOLE tree, not the outgoing files: an invariant is a property of the state, and
 # "the violation sits in a file this push did not touch" is the twin shape it
 # exists for. Fail-closed: a missing checker or a check that cannot run blocks.
-# shellcheck disable=SC2086
-if [ -n "${INVARIANT_CHECK:-}" ] && [ -n "$(changed_in ${INVARIANT_PATHS:-$PROTECTED_PATHS})" ]; then
+if [ -n "${INVARIANT_CHECK:-}" ] && [ -n "$inv_changed" ]; then
   inv_rc=0
   if [ ! -r "$INVARIANT_CHECK" ]; then
     inv_out="the checker ($INVARIANT_CHECK) is missing or unreadable"; inv_rc=2
@@ -189,6 +196,8 @@ if [ -n "${INVARIANT_CHECK:-}" ] && [ -n "$(changed_in ${INVARIANT_PATHS:-$PROTE
 fi
 
 # --- Gate 4: grade freshness ---------------------------------------------------
+# Nothing under the protected paths is outgoing: the invariants were the whole job.
+[ -z "$changed" ] && exit 0
 bash scripts/grade-marker.sh check
 case $? in
   0) ;;

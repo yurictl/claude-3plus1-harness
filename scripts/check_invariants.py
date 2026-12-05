@@ -80,10 +80,12 @@ def main():
     a = ap.parse_args()
 
     only = set(a.only.split(",")) if a.only else None
-    findings, used = [], set()
+    findings, used, ran = [], set(), 0
     try:
         registry = read_tsv(a.registry, 4)
         ids = {r[0] for r in registry}
+        if only and only - ids:
+            raise ValueError(f"--only names no such invariant: {', '.join(sorted(only - ids))}")
         waivers = {}
         for inv, subject, reason in (r[:3] for r in read_tsv(a.exceptions, 3)):
             if inv not in ids or not reason:
@@ -93,6 +95,7 @@ def main():
         for inv, _statement, check, _provenance in registry:
             if only and inv not in only:
                 continue
+            ran += 1
             for subject, detail in run_check(check, root):
                 if (inv, subject) in waivers:
                     used.add((inv, subject))
@@ -112,7 +115,7 @@ def main():
     else:
         for f in findings:
             print(f"{f['invariant']}  {f['subject']}: {f['detail']}")
-        print(f"{len(findings)} violation(s), {len(registry)} invariant(s) checked")
+        print(f"{len(findings)} violation(s), {ran} invariant(s) checked")
     return 1 if findings else 0
 
 

@@ -50,6 +50,10 @@ mkscratch() {
   mkdir -p "$s/scripts/invariants" "$s/src/env"
   cp "$SRC_ROOT/scripts/check_invariants.py" "$s/scripts/"
   find "$SRC_ROOT/scripts/invariants" -maxdepth 1 -type f -exec cp {} "$s/scripts/invariants/" \;
+  # The scratch is a partial copy, so the docs invariants would (rightly) find the
+  # paths it lacks. Gate cases run on the parity invariant alone; section 15 adds
+  # the docs rows back on a tree that is consistent.
+  grep -v '^INV-DOC-' "$SRC_ROOT/scripts/invariants/registry.tsv" > "$s/scripts/invariants/registry.tsv"
   printf '[server]\nport = 8080\n' > "$s/src/env/dev.conf"
   printf '[server]\nport = 80\n'   > "$s/src/env/prod.conf"
   printf '[server]\nport = 8080\n' > "$s/src/app.conf"
@@ -483,6 +487,38 @@ if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -q 'KEY_WRONG    held-out/prose'
    && printf '%s' "$row" | grep -q '"verdict": "KEY_WRONG"'; then
   ok "key-audit-records-verdict-per-miss"
 else bad "key-audit-records-verdict-per-miss" "rc=$rc out=$out"; fi
+
+# --- 15. invariants outside the protected paths: docs -----------------------------
+# The docs invariants watch every path a document names. A push that touches no
+# protected path used to exit before the invariant gate ran at all.
+# with_docs <scratch> — register the docs invariants over a minimal consistent tree.
+with_docs() {
+  grep '^INV-DOC-' "$SRC_ROOT/scripts/invariants/registry.tsv" >> "$1/scripts/invariants/registry.tsv"
+  printf '# Project\n\n| Rubric | `docs/operations/conventions.md` |\n| Grade | `scripts/grade-marker.sh` |\n' > "$1/CLAUDE.md"
+  printf -- '---\ntitle: "Conventions"\nsummary: "the rubric"\nstatus: active\nupdated: "2026-12-05"\n---\n# Conventions\n' > "$1/docs/operations/conventions.md"
+  git -C "$1" add -A && git -C "$1" commit -qm "docs and their invariants"
+  git -C "$1" update-ref refs/remotes/origin/main HEAD
+}
+
+# 15a. a docs-only push that keeps every reference resolving needs no grade
+s=$(mkscratch 1); with_docs "$s"
+printf '\nThe gate: `scripts/hooks/pre-push-grade.sh`.\n' >> "$s/CLAUDE.md"
+git -C "$s" commit -qam "doc edit"
+if push_hook "$s"; then ok "invariant-docs-only-push-needs-no-grade"
+else bad "invariant-docs-only-push-needs-no-grade" "a consistent docs-only push was blocked"; fi
+
+# 15b. WAS-OPEN: a docs-only push that breaks a reference went out unchecked
+s=$(mkscratch 1); with_docs "$s"
+printf '\nReplay: `scripts/replay.sh`.\n' >> "$s/CLAUDE.md"
+git -C "$s" commit -qam "doc edit naming a file that is not there"
+if push_hook "$s"; then bad "invariant-docs-only-broken-ref-blocks" "a broken Orientation reference pushed"
+else ok "invariant-docs-only-broken-ref-blocks   [WAS-OPEN: no protected path, no invariant gate]"; fi
+
+# 15c. the break can come from the other side: a rename outside docs/ and src/
+s=$(mkscratch 1); with_docs "$s"
+git -C "$s" mv scripts/grade-marker.sh scripts/grade.sh && git -C "$s" commit -qm "rename"
+if push_hook "$s"; then bad "invariant-rename-breaking-a-doc-ref-blocks" "the Orientation map names a file the push renamed"
+else ok "invariant-rename-breaking-a-doc-ref-blocks"; fi
 
 # --- review overhead: stamps per push in the health panel --------------------------
 got=$(cd "$SRC_ROOT/scripts" && python3 -c '

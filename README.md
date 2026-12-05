@@ -53,6 +53,8 @@ scripts/
   audit_answer_keys.py             blind judge per MISS/FLAKY: was the grader, the key or the case wrong?
   check_invariants.py              runs the state invariants over the whole tree (stdlib, no LLM)
   invariants/registry.tsv          one row per invariant: id, statement, check, provenance
+  invariants/doc-refs.py           the docs layer: links, fragments, backticked repo paths resolve (`make docs-check`)
+  invariants/doc-frontmatter.py    the docs layer: every docs/ file sets title, summary, status, updated
   invariants/exceptions.tsv        reasoned waivers (a whole-state check has no diff line for `# reason:`)
   escape-log.sh                    failures that got past a clean grade, made countable — and closable
   hooks/telemetry-log.sh           zero-LLM work-loop event collector
@@ -117,7 +119,7 @@ What stays human by design: `[CAVEAT]` sign-off, stakeholder confirmations, busi
 
 The grader reads the diff. The failures that get past a clean grade mostly do not live in it: the setting added to the environment you were working in and never to its twin, the consumer of the thing you renamed, the value that only exists after rendering, the permission something live still relied on. In the deployment this template was distilled from, 9 of the first 10 logged escapes had that shape — and the ablation probe said the grader *knew* most of those rules with no rubric at all. The failure was where it looked, not what it knew.
 
-An invariant is a one-line property of the whole state, checked by code over the whole tree on every push that touches `INVARIANT_PATHS`, whichever file the push touched:
+An invariant is a one-line property of the whole state, checked by code over the whole tree on every push that touches `INVARIANT_PATHS` (the whole tree by default — a push outside the protected paths runs the invariants and demands no grade), whichever file the push touched:
 
 | Piece | Job |
 |---|---|
@@ -126,7 +128,7 @@ An invariant is a one-line property of the whole state, checked by code over the
 | `scripts/invariants/exceptions.tsv` | a waiver is a row with a reason — a whole-state check has no diff line to hang `# reason:` on. A waiver that matches no violation is itself a violation; dropping it is a tightening and may ride with the fix |
 | `tests/invariants/retro.tsv` | the invariant's proof: a commit that shipped its escape must report it (`hit`), the fix must not (`clear`), a tree the check cannot judge must refuse (`error`) |
 
-No model in the path, so no anchor, no golden set and no catch-*rate*: a retro row holds or the check is wrong. The registry, its waivers and the retro set are calibration material — adding a waiver in the same push as the violation it waives is the weakened-test pattern, and blocked as such. Ships with one example (`INV-ENV-KEY-PARITY` over `src/env/`, proven by two fixture trees); `make health` says so until a retro row points at a real commit.
+No model in the path, so no anchor, no golden set and no catch-*rate*: a retro row holds or the check is wrong. The registry, its waivers and the retro set are calibration material — adding a waiver in the same push as the violation it waives is the weakened-test pattern, and blocked as such. Ships with one example to replace (`INV-ENV-KEY-PARITY` over `src/env/`) and two to keep: the docs layer's `INV-DOC-REFS` and `INV-DOC-FRONTMATTER` (`make docs-check`), since the 3+1 docs rot like code — `/graduate` moves files, and a reference to a moved file breaks silently in the document read first. All three are proven by fixture trees, near-miss look-alikes included; `make health` says so until a retro row points at a real commit.
 
 The write-back order changes with it: at `/checkpoint` the first question about an escape is *which property of the state should have held?* — and `start work` asks it before the change, when it is still cheap: what must **stay** true, next to what must become true.
 
@@ -197,7 +199,7 @@ Don't want the activity half? Delete `scripts/telemetry_report.py`, `scripts/tel
 - [ ] `tests/golden/held-out/` — seed with *different surfaces* of those same incidents, and then don't look at them while writing rules. This is the set that can actually fail.
 - [ ] `tests/golden/clean/` — seed with compliant material, including anything a rule might over-fire on.
 - [ ] `make accept-rubric` — record your own baseline; the shipped one describes the starter rules.
-- [ ] `scripts/invariants/` — replace `INV-ENV-KEY-PARITY` (and delete `src/env/` with `src/app.conf`) with invariants earned from your escapes; set `INVARIANT_PATHS` in `harness.conf`. Each lands with a `hit`/`clear` pair in `tests/invariants/retro.tsv` on real commits, then `make test-invariants && make invariants`. A gate that is red on arrival gets disabled — add an invariant once the tree satisfies it (or the deviation is a reasoned waiver).
+- [ ] `scripts/invariants/` — replace `INV-ENV-KEY-PARITY` (and delete `src/env/` with `src/app.conf`; keep the `INV-DOC-*` rows, and run `make docs-check` once to see where your docs stand) with invariants earned from your escapes; set `INVARIANT_PATHS` in `harness.conf`. Each lands with a `hit`/`clear` pair in `tests/invariants/retro.tsv` on real commits, then `make test-invariants && make invariants`. A gate that is red on arrival gets disabled — add an invariant once the tree satisfies it (or the deviation is a reasoned waiver).
 - [ ] `make test-harness` — should stay green after any edit to the hooks, `grade-marker.sh` or `check_invariants.py`.
 - [ ] `CLAUDE.md` — fill the `TODO` slots (map, adapter authority/evidence); `grill-me` will walk you through it.
 - [ ] Review skills' trigger vocabulary (`telemetry-log.sh` triggers, `start-work` phrases) against your own work-loop language.

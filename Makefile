@@ -1,4 +1,4 @@
-.PHONY: replay replay-tiers replay-ablate accept-rubric lint-keys audit-keys test-harness invariants test-invariants test seed-violation seed-twin-violation reset health report html backfill seed-telemetry reset-telemetry escapes
+.PHONY: replay replay-tiers replay-ablate accept-rubric lint-keys audit-keys test-harness invariants docs-check test-invariants test seed-violation seed-twin-violation reset health report html backfill seed-telemetry reset-telemetry escapes
 
 # --- verification harness ----------------------------------------------------
 
@@ -7,6 +7,9 @@ test-harness:      ## the gate's own regression suite (no LLM, no network, secon
 
 invariants:        ## state invariants over the whole tree (what the push gate runs; no LLM)
 	@python3 scripts/check_invariants.py
+
+docs-check:        ## the docs invariants alone: references resolve, frontmatter present (no LLM)
+	@python3 scripts/check_invariants.py --only INV-DOC-REFS,INV-DOC-FRONTMATTER
 
 test-invariants:   ## each invariant vs the state that shipped its escape (hit) and the fix (clear)
 	bash tests/invariants/retro.sh

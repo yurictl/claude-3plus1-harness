@@ -14,3 +14,12 @@ fixture:parity-clean	INV-ENV-KEY-PARITY	src/env/	clear	same key in both environm
 fixture:parity-near-miss	INV-ENV-KEY-PARITY	src/env/	clear	look-alikes that are not breaks: order, key case, comment mention, empty value, [DEFAULT] inheritance — silence on the neighbours, not only on the fix
 fixture:parity-near-miss-mutant	INV-ENV-KEY-PARITY	src/env/staging.conf	hit	the near-miss tree with one real break (log_level dropped from staging) — proves the clear row above is not vacuous
 fixture:single-env	INV-ENV-KEY-PARITY	src/env/	error	one environment left (the twin moved or renamed) — parity over one file would hold vacuously and read green
+fixture:docrefs-moved-script	INV-DOC-REFS	scripts/replay.sh	hit	scripts/replay.sh renamed; the Orientation map still names the old path — the file an agent reads first
+fixture:docrefs-clean	INV-DOC-REFS	->	clear	a backticked path and a fragment link, both resolving
+fixture:docrefs-near-miss	INV-DOC-REFS	->	clear	look-alikes that are not breaks: gitignored runtime paths, a git ref, context-relative set names, a ratio, a duplicate heading (#steps-1), a URL, fenced code, an example path in a skill
+fixture:docrefs-near-miss-mutant	INV-DOC-REFS	#steps-2	hit	the near-miss tree with one real break (a third #steps that does not exist) — proves the clear row above is not vacuous
+fixture:docrefs-no-markdown	INV-DOC-REFS	->	error	no markdown to read — a check that examined nothing must not read clear
+fixture:frontmatter-missing-summary	INV-DOC-FRONTMATTER	docs/wip/a.md	hit	summary present but empty — the line a session reads instead of the document
+fixture:frontmatter-none	INV-DOC-FRONTMATTER	docs/operations/runbook.md	hit	no block at all; a `title:` line in the body is not frontmatter
+fixture:frontmatter-clean	INV-DOC-FRONTMATTER	docs/	clear	all four keys; date formats differ between files and are the project's call
+fixture:frontmatter-no-docs	INV-DOC-FRONTMATTER	docs/	error	no docs/ to read — nothing examined is not clear
