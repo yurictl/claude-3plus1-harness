@@ -8,6 +8,7 @@
 #      (the template's examples; replace them with commits once you have escapes).
 # expect: hit = a finding for <invariant> whose subject contains <match>; clear = none;
 #         error = the check refuses to run (exit 2) — a vacuous tree is not a clear one.
+# match: a substring of the finding's subject; * = any finding (a field cannot be empty: tabs collapse).
 # ref	invariant	match	expect	note
 fixture:twin-missing-key	INV-ENV-KEY-PARITY	src/env/prod.conf	hit	timeout added to dev.conf only — the twin never got it
 fixture:parity-clean	INV-ENV-KEY-PARITY	src/env/	clear	same key in both environments, different values (values may differ, keys may not)
@@ -23,3 +24,8 @@ fixture:frontmatter-missing-summary	INV-DOC-FRONTMATTER	docs/wip/a.md	hit	summar
 fixture:frontmatter-none	INV-DOC-FRONTMATTER	docs/operations/runbook.md	hit	no block at all; a `title:` line in the body is not frontmatter
 fixture:frontmatter-clean	INV-DOC-FRONTMATTER	docs/	clear	all four keys; date formats differ between files and are the project's call
 fixture:frontmatter-no-docs	INV-DOC-FRONTMATTER	docs/	error	no docs/ to read — nothing examined is not clear
+fixture:budgets-over-cap	INV-BUDGETS	Orientation words	hit	one word past the cap — no single diff looks wrong, the count does
+fixture:budgets-raise-without-note	INV-BUDGETS	Orientation words	hit	cap lifted over its base with no dated, reasoned, signed note: a silent bump
+fixture:budgets-dead-glob	INV-BUDGETS	skill words	hit	a typo'd glob counts nothing and would pass forever
+fixture:budgets-at-cap	INV-BUDGETS	*	clear	look-alikes that are not breaks: exactly at cap, a raise that carries its note, a [CAVEAT] line that is not a rule
+fixture:budgets-no-config	INV-BUDGETS	*	error	no budgets.json — nothing examined is not clear

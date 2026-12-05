@@ -6,7 +6,7 @@ STATE that must hold after any change, whichever file the change touched. The
 escapes it exists for live outside the diff: a twin file that never got the
 fix, a consumer of something renamed, a value that only exists once derived.
 
-Registry: scripts/invariants/registry.tsv   (id, statement, check, provenance)
+Registry: scripts/invariants/registry.tsv   (id, statement, check, provenance[, enforce_from])
 Waivers:  scripts/invariants/exceptions.tsv (id, subject, reason)
 
 Check contract — each `check` is an executable (.py → python3, .sh → bash,
@@ -16,7 +16,7 @@ else run directly) called with the tree root as its only argument:
   exit 1  violated
   other   could not run — never read as a pass
 
-  check_invariants.py [--root DIR] [--only ID,ID] [--json]
+  check_invariants.py [--root DIR] [--only ID,ID] [--json] [--today YYYY-MM-DD]
 
   A check that finds nothing to examine (no input it is defined over) exits 2:
   an invariant over an empty set holds vacuously, and a vacuous pass reads
@@ -29,8 +29,15 @@ A waiver that no longer matches any violation is itself a violation: a stale
 row keeps an exemption open for whatever next lands on that subject. Dropping
 it is a tightening, so the push gate lets a deletion-only edit of the waivers
 travel with the product fix that made it stale.
+
+enforce_from (optional fifth column, YYYY-MM-DD): before that date the row's
+findings are warnings — printed, counted, never blocking — so an invariant can
+land on a tree that does not satisfy it yet and the tree gets fixed in that
+window, instead of the gate arriving red and being switched off. From the date
+on they are violations. --today (or INVARIANTS_TODAY) stands in for the date.
 """
 import argparse
+import datetime
 import json
 import os
 import subprocess
@@ -77,13 +84,24 @@ def main():
     ap.add_argument("--exceptions", default=os.path.join(HARNESS_ROOT, "scripts", "invariants", "exceptions.tsv"))
     ap.add_argument("--only", help="comma-separated invariant ids")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--today", default=os.environ.get("INVARIANTS_TODAY"), help="YYYY-MM-DD (default: today)")
     a = ap.parse_args()
 
     only = set(a.only.split(",")) if a.only else None
-    findings, used, ran = [], set(), 0
+    findings, warnings, used, ran = [], [], set(), 0
     try:
+        today = datetime.date.fromisoformat(a.today) if a.today else datetime.date.today()
         registry = read_tsv(a.registry, 4)
         ids = {r[0] for r in registry}
+        grace = {}  # id -> enforce_from, for rows still before their date
+        for row in registry:
+            if len(row) > 4 and row[4]:
+                try:
+                    start = datetime.date.fromisoformat(row[4])
+                except ValueError:
+                    raise ValueError(f"{row[0]}: enforce_from is not YYYY-MM-DD: {row[4]!r}")
+                if today < start:
+                    grace[row[0]] = row[4]
         if only and only - ids:
             raise ValueError(f"--only names no such invariant: {', '.join(sorted(only - ids))}")
         waivers = {}
@@ -92,7 +110,7 @@ def main():
                 raise ValueError(f"exception needs a known invariant and a reason: {inv} {subject}")
             waivers[(inv, subject)] = reason
         root = os.path.abspath(a.root)
-        for inv, _statement, check, _provenance in registry:
+        for inv, _statement, check, *_rest in registry:
             if only and inv not in only:
                 continue
             ran += 1
@@ -100,22 +118,28 @@ def main():
                 if (inv, subject) in waivers:
                     used.add((inv, subject))
                     continue
-                findings.append({"invariant": inv, "subject": subject, "detail": detail})
+                (warnings if inv in grace else findings).append(
+                    {"invariant": inv, "subject": subject, "detail": detail})
     except (ValueError, OSError, subprocess.SubprocessError) as e:
         print(f"check_invariants: {e}", file=sys.stderr)
         return 2
 
     for key in waivers:
         if key not in used and (not only or key[0] in only):
-            findings.append({"invariant": key[0], "subject": key[1],
-                             "detail": "stale waiver: matches no violation — drop its row from exceptions.tsv"})
+            (warnings if key[0] in grace else findings).append(
+                {"invariant": key[0], "subject": key[1],
+                 "detail": "stale waiver: matches no violation — drop its row from exceptions.tsv"})
+    for w in warnings:
+        w["enforce_from"] = grace[w["invariant"]]
 
     if a.json:
-        print(json.dumps({"findings": findings}, indent=1))
+        print(json.dumps({"findings": findings, "warnings": warnings}, indent=1))
     else:
         for f in findings:
             print(f"{f['invariant']}  {f['subject']}: {f['detail']}")
-        print(f"{len(findings)} violation(s), {ran} invariant(s) checked")
+        for w in warnings:
+            print(f"warning: {w['invariant']}  {w['subject']}: {w['detail']} (enforced from {w['enforce_from']})")
+        print(f"{len(findings)} violation(s), {len(warnings)} warning(s), {ran} invariant(s) checked")
     return 1 if findings else 0
 
 

@@ -55,6 +55,7 @@ scripts/
   invariants/registry.tsv          one row per invariant: id, statement, check, provenance
   invariants/doc-refs.py           the docs layer: links, fragments, backticked repo paths resolve (`make docs-check`)
   invariants/doc-frontmatter.py    the docs layer: every docs/ file sets title, summary, status, updated
+  invariants/budgets.{py,json}     growth caps with a ratchet: a raise needs a dated, reasoned, signed note (`make budgets`)
   invariants/exceptions.tsv        reasoned waivers (a whole-state check has no diff line for `# reason:`)
   escape-log.sh                    failures that got past a clean grade, made countable — and closable
   hooks/telemetry-log.sh           zero-LLM work-loop event collector
@@ -123,7 +124,8 @@ An invariant is a one-line property of the whole state, checked by code over the
 
 | Piece | Job |
 |---|---|
-| `scripts/invariants/registry.tsv` | id, statement, check, provenance — the escape it encodes |
+| `scripts/invariants/registry.tsv` | id, statement, check, provenance — the escape it encodes; optional `enforce_from` (YYYY-MM-DD): findings are warnings before it, so a new invariant lands on a tree that does not satisfy it yet and blocks from that date |
+| `scripts/invariants/budgets.json` | growth caps (`INV-BUDGETS`): words, lines, files or regex matches over globs, each with `base` and `cap`; a cap over its base carries `"raised": "<date> <reason>, <who>"`. Calibration material, so the room is never granted in the push that needs it |
 | a check (any executable) | gets the tree root; prints `subject<TAB>detail` per violation; exits 0 holds / 1 violated / anything else = could not run, which blocks. A check with nothing to examine exits 2: an empty input set would pass vacuously |
 | `scripts/invariants/exceptions.tsv` | a waiver is a row with a reason — a whole-state check has no diff line to hang `# reason:` on. A waiver that matches no violation is itself a violation; dropping it is a tightening and may ride with the fix |
 | `tests/invariants/retro.tsv` | the invariant's proof: a commit that shipped its escape must report it (`hit`), the fix must not (`clear`), a tree the check cannot judge must refuse (`error`) |
@@ -199,7 +201,7 @@ Don't want the activity half? Delete `scripts/telemetry_report.py`, `scripts/tel
 - [ ] `tests/golden/held-out/` — seed with *different surfaces* of those same incidents, and then don't look at them while writing rules. This is the set that can actually fail.
 - [ ] `tests/golden/clean/` — seed with compliant material, including anything a rule might over-fire on.
 - [ ] `make accept-rubric` — record your own baseline; the shipped one describes the starter rules.
-- [ ] `scripts/invariants/` — replace `INV-ENV-KEY-PARITY` (and delete `src/env/` with `src/app.conf`; keep the `INV-DOC-*` rows, and run `make docs-check` once to see where your docs stand) with invariants earned from your escapes; set `INVARIANT_PATHS` in `harness.conf`. Each lands with a `hit`/`clear` pair in `tests/invariants/retro.tsv` on real commits, then `make test-invariants && make invariants`. A gate that is red on arrival gets disabled — add an invariant once the tree satisfies it (or the deviation is a reasoned waiver).
+- [ ] `scripts/invariants/` — replace `INV-ENV-KEY-PARITY` (and delete `src/env/` with `src/app.conf`; keep the `INV-DOC-*` and `INV-BUDGETS` rows, run `make docs-check` once to see where your docs stand, and re-base `budgets.json` on your counts with `make budgets`: base = cap = today's number; add budgets for your own product, e.g. lines per area) with invariants earned from your escapes; set `INVARIANT_PATHS` in `harness.conf`. Each lands with a `hit`/`clear` pair in `tests/invariants/retro.tsv` on real commits, then `make test-invariants && make invariants`. A gate that is red on arrival gets disabled — add an invariant once the tree satisfies it, give its row an `enforce_from` date a week or two out and fix the tree in that window, or make the deviation a reasoned waiver.
 - [ ] `make test-harness` — should stay green after any edit to the hooks, `grade-marker.sh` or `check_invariants.py`.
 - [ ] `CLAUDE.md` — fill the `TODO` slots (map, adapter authority/evidence); `grill-me` will walk you through it.
 - [ ] Review skills' trigger vocabulary (`telemetry-log.sh` triggers, `start-work` phrases) against your own work-loop language.

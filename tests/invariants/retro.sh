@@ -2,6 +2,8 @@
 # Replay scripts/check_invariants.py over the trees listed in tests/invariants/retro.tsv.
 # Each invariant must report a finding on the state that shipped its escape (hit) and
 # none on the fix (clear). Zero LLM calls; commits are extracted with `git archive`.
+# A warning (a row before its enforce_from) counts as a hit: the retro set proves
+# the check fires, not that it is enforced yet.
 # expect=error: the check must refuse to run (exit 2) — a tree it cannot judge, such
 # as one where its input set is empty, must never read as clear.
 #
@@ -35,7 +37,7 @@ while IFS=$'\t' read -r ref inv match expect note; do
     fi
     continue
   fi
-  hits=$(MATCH="$match" python3 -c 'import json,os,sys; print(sum(os.environ["MATCH"] in f["subject"] for f in json.load(sys.stdin)["findings"]))' <<<"$out")
+  hits=$(MATCH="$match" python3 -c 'import json,os,sys; d=json.load(sys.stdin); m=os.environ["MATCH"]; print(sum(m=="*" or m in f["subject"] for f in d["findings"]+d.get("warnings",[])))' <<<"$out")
   got=clear; [ "$hits" -gt 0 ] && got=hit
   if [ "$got" = "$expect" ]; then pass=$((pass+1)); mark=ok; else fail=$((fail+1)); mark=FAIL; fi
   printf '%-4s %-26s %-20s %-5s (want %s)  %s\n' "$mark" "$ref" "$inv" "$got" "$expect" "$note"

@@ -1,0 +1,49 @@
+{
+  "_about": "Growth caps read by scripts/invariants/budgets.py (INV-BUDGETS), set at the 2026-12-05 counts. A raise lifts cap and adds \"raised\": \"<YYYY-MM-DD> <reason>, <who>\" in its own push; lowering needs no note. `make budgets` prints count / cap.",
+  "budgets": {
+    "Orientation words": {
+      "count": "words",
+      "paths": [
+        "CLAUDE.md",
+        "LEXICON.md",
+        "CONTRACT.md"
+      ],
+      "base": 1528,
+      "cap": 1528
+    },
+    "skill words": {
+      "count": "words",
+      "paths": [
+        ".claude/skills/**/*.md"
+      ],
+      "base": 10576,
+      "cap": 10576
+    },
+    "rubric rules": {
+      "count": "matches",
+      "paths": [
+        "docs/operations/conventions.md"
+      ],
+      "pattern": "^- `\\[(BLOCKER|WARNING)\\]`",
+      "base": 2,
+      "cap": 2
+    },
+    "invariants": {
+      "count": "matches",
+      "paths": [
+        "scripts/invariants/registry.tsv"
+      ],
+      "pattern": "^INV-",
+      "base": 4,
+      "cap": 4
+    },
+    "open WIP files": {
+      "count": "files",
+      "paths": [
+        "docs/wip/*.md"
+      ],
+      "base": 1,
+      "cap": 1
+    }
+  }
+}

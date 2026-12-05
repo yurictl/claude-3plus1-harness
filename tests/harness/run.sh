@@ -50,10 +50,10 @@ mkscratch() {
   mkdir -p "$s/scripts/invariants" "$s/src/env"
   cp "$SRC_ROOT/scripts/check_invariants.py" "$s/scripts/"
   find "$SRC_ROOT/scripts/invariants" -maxdepth 1 -type f -exec cp {} "$s/scripts/invariants/" \;
-  # The scratch is a partial copy, so the docs invariants would (rightly) find the
-  # paths it lacks. Gate cases run on the parity invariant alone; section 15 adds
-  # the docs rows back on a tree that is consistent.
-  grep -v '^INV-DOC-' "$SRC_ROOT/scripts/invariants/registry.tsv" > "$s/scripts/invariants/registry.tsv"
+  # The scratch is a partial copy, so the docs and budget invariants would (rightly)
+  # find what it lacks. Gate cases run on the parity invariant alone; sections 15
+  # and 16 add the others back on a tree that is consistent.
+  grep -vE '^INV-(DOC-|BUDGETS)' "$SRC_ROOT/scripts/invariants/registry.tsv" > "$s/scripts/invariants/registry.tsv"
   printf '[server]\nport = 8080\n' > "$s/src/env/dev.conf"
   printf '[server]\nport = 80\n'   > "$s/src/env/prod.conf"
   printf '[server]\nport = 8080\n' > "$s/src/app.conf"
@@ -519,6 +519,61 @@ s=$(mkscratch 1); with_docs "$s"
 git -C "$s" mv scripts/grade-marker.sh scripts/grade.sh && git -C "$s" commit -qm "rename"
 if push_hook "$s"; then bad "invariant-rename-breaking-a-doc-ref-blocks" "the Orientation map names a file the push renamed"
 else ok "invariant-rename-breaking-a-doc-ref-blocks"; fi
+
+# --- 16. landing a gate on a live tree: enforce_from, and growth budgets ----------
+# enforce_from: a parity row that is red on arrival, with a grace date.
+graced() { # graced <scratch> <date> — the parity row gets an enforce_from, twin drift lands
+  local reg="$1/scripts/invariants/registry.tsv"
+  awk -F'\t' -v OFS='\t' -v d="$2" '$1 == "INV-ENV-KEY-PARITY" { $5 = d } { print }' "$reg" > "$reg.new" && mv "$reg.new" "$reg"
+  git -C "$1" commit -qam "parity row with a grace date" || return 1
+  git -C "$1" update-ref refs/remotes/origin/main HEAD
+  printf 'timeout = 30\n' >> "$1/src/env/dev.conf"
+}
+
+# 16a. before its date a violation is a warning: the push goes through
+s=$(mkscratch 1); graced "$s" 2099-01-01
+if graded_push "$s"; then ok "invariant-grace-warns-before-date"
+else bad "invariant-grace-warns-before-date" "a row before its enforce_from blocked"; fi
+
+# 16b. ...and from the date on it blocks like any other
+if INVARIANTS_TODAY=2099-01-01 graded_push "$s"; then bad "invariant-grace-enforced-from-date" "the date came and the drift still pushed"
+else ok "invariant-grace-enforced-from-date"; fi
+
+# 16c. a date that does not parse is "could not run", not "no date" — on a tree
+# that holds, so only the date can be what blocks
+s=$(mkscratch 1); graced "$s" 01-01-2099
+git -C "$s" checkout -q -- src/env; printf '[server]\nport = 9090\n' > "$s/src/app.conf"
+if graded_push "$s"; then bad "invariant-grace-bad-date-fails-closed" "a malformed enforce_from read as no enforcement"
+else ok "invariant-grace-bad-date-fails-closed"; fi
+
+# budgets: one words budget over a consistent tree
+with_budget() { # with_budget <scratch> <cap>
+  grep '^INV-BUDGETS' "$SRC_ROOT/scripts/invariants/registry.tsv" >> "$1/scripts/invariants/registry.tsv"
+  printf 'one two three\n' > "$1/CLAUDE.md"
+  printf '{"budgets": {"Orientation words": {"count": "words", "paths": ["CLAUDE.md"], "base": 3, "cap": %s}}}\n' "$2" \
+    > "$1/scripts/invariants/budgets.json"
+  git -C "$1" add -A && git -C "$1" commit -qm "a budget"; git -C "$1" update-ref refs/remotes/origin/main HEAD
+}
+
+# 16d. growth past the cap blocks, even in a push that needs no grade
+s=$(mkscratch 1); with_budget "$s" 3
+printf 'four\n' >> "$s/CLAUDE.md"; git -C "$s" commit -qam "one more word"
+if push_hook "$s"; then bad "invariant-budget-over-cap-blocks" "the Orientation grew past its cap"
+else ok "invariant-budget-over-cap-blocks"; fi
+
+# 16e. raising the cap in the push that needs the room is the weakened-test pattern
+printf 'timeout = 30\n' | tee -a "$s/src/env/dev.conf" >> "$s/src/env/prod.conf"
+printf '{"budgets": {"Orientation words": {"count": "words", "paths": ["CLAUDE.md"], "base": 3, "cap": 4, "raised": "2026-12-05 the timeout row, owner"}}}\n' \
+  > "$s/scripts/invariants/budgets.json"
+if graded_push "$s"; then bad "invariant-budget-raise-with-product-blocked" "cap raised alongside the product change"
+else ok "invariant-budget-raise-with-product-blocked"; fi
+
+# 16f. ...landed on its own, with its note, the same raise lets the growth through
+git -C "$s" checkout -q -- src
+git -C "$s" commit -qam "raise, with its note"; git -C "$s" update-ref refs/remotes/origin/main HEAD
+printf 'timeout = 30\n' | tee -a "$s/src/env/dev.conf" >> "$s/src/env/prod.conf"
+if graded_push "$s"; then ok "invariant-budget-raise-landed-separately"
+else bad "invariant-budget-raise-landed-separately" "a noted raise landed in its own push did not open the cap"; fi
 
 # --- review overhead: stamps per push in the health panel --------------------------
 got=$(cd "$SRC_ROOT/scripts" && python3 -c '

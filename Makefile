@@ -1,4 +1,4 @@
-.PHONY: replay replay-tiers replay-ablate accept-rubric lint-keys audit-keys test-harness invariants docs-check test-invariants test seed-violation seed-twin-violation reset health report html backfill seed-telemetry reset-telemetry escapes
+.PHONY: replay replay-tiers replay-ablate accept-rubric lint-keys audit-keys test-harness invariants docs-check budgets test-invariants test seed-violation seed-twin-violation reset health report html backfill seed-telemetry reset-telemetry escapes
 
 # --- verification harness ----------------------------------------------------
 
@@ -10,6 +10,9 @@ invariants:        ## state invariants over the whole tree (what the push gate r
 
 docs-check:        ## the docs invariants alone: references resolve, frontmatter present (no LLM)
 	@python3 scripts/check_invariants.py --only INV-DOC-REFS,INV-DOC-FRONTMATTER
+
+budgets:           ## growth budgets: count / cap per row of scripts/invariants/budgets.json
+	@python3 scripts/invariants/budgets.py . --table
 
 test-invariants:   ## each invariant vs the state that shipped its escape (hit) and the fix (clear)
 	bash tests/invariants/retro.sh

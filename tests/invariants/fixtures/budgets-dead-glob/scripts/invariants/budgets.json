@@ -1,0 +1,20 @@
+{
+  "budgets": {
+    "Orientation words": {
+      "count": "words",
+      "paths": [
+        "CLAUDE.md"
+      ],
+      "base": 5,
+      "cap": 5
+    },
+    "skill words": {
+      "count": "words",
+      "paths": [
+        ".claude/skill/**/*.md"
+      ],
+      "base": 0,
+      "cap": 0
+    }
+  }
+}

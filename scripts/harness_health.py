@@ -245,6 +245,10 @@ def health_report(h, lc):
                   f"tree {inv['state'].upper()}")
             if inv["state"] in ("red", "error"):
                 print(f"  ! {inv['detail']} — pushes touching INVARIANT_PATHS are blocked ('make invariants')")
+            w = re.search(r"(\d+) warning\(s\)", inv["detail"])
+            if w and int(w.group(1)):
+                print(f"  ! {w.group(1)} warning(s) from rows before their enforce_from — they block from that "
+                      "date ('make invariants')")
             if inv["retro"] and not inv["retro_history"]:
                 print("  ! every retro row is a fixture — no invariant has yet been shown to catch a real")
                 print("    escape here; add hit/clear rows on the commits that shipped and fixed one")

@@ -1,0 +1,21 @@
+{
+  "budgets": {
+    "Orientation words": {
+      "count": "words",
+      "paths": [
+        "CLAUDE.md"
+      ],
+      "base": 5,
+      "cap": 9
+    },
+    "rubric rules": {
+      "count": "matches",
+      "paths": [
+        "docs/operations/conventions.md"
+      ],
+      "pattern": "^- `\\[(BLOCKER|WARNING)\\]`",
+      "base": 2,
+      "cap": 2
+    }
+  }
+}
