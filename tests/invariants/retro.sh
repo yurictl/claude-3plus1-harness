@@ -2,6 +2,8 @@
 # Replay scripts/check_invariants.py over the trees listed in tests/invariants/retro.tsv.
 # Each invariant must report a finding on the state that shipped its escape (hit) and
 # none on the fix (clear). Zero LLM calls; commits are extracted with `git archive`.
+# expect=error: the check must refuse to run (exit 2) — a tree it cannot judge, such
+# as one where its input set is empty, must never read as clear.
 #
 #   bash tests/invariants/retro.sh [retro.tsv]
 set -uo pipefail
@@ -23,7 +25,12 @@ while IFS=$'\t' read -r ref inv match expect note; do
   esac
   out=$(python3 "$ROOT/scripts/check_invariants.py" --root "$tree" --only "$inv" --json 2>&1); rc=$?
   if [ "$rc" -ge 2 ]; then
-    fail=$((fail+1)); printf 'FAIL %-26s %-20s could not run: %s\n' "$ref" "$inv" "$out"; continue
+    if [ "$expect" = "error" ]; then
+      pass=$((pass+1)); printf '%-4s %-26s %-20s %-5s (want %s)  %s\n' ok "$ref" "$inv" error error "$note"
+    else
+      fail=$((fail+1)); printf 'FAIL %-26s %-20s could not run: %s\n' "$ref" "$inv" "$out"
+    fi
+    continue
   fi
   hits=$(MATCH="$match" python3 -c 'import json,os,sys; print(sum(os.environ["MATCH"] in f["subject"] for f in json.load(sys.stdin)["findings"]))' <<<"$out")
   got=clear; [ "$hits" -gt 0 ] && got=hit

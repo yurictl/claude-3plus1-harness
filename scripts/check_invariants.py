@@ -18,8 +18,17 @@ else run directly) called with the tree root as its only argument:
 
   check_invariants.py [--root DIR] [--only ID,ID] [--json]
 
+  A check that finds nothing to examine (no input it is defined over) exits 2:
+  an invariant over an empty set holds vacuously, and a vacuous pass reads
+  exactly like a real one. That is a misconfigured row, not a green check.
+
 Exit 0 = all hold, 1 = violation(s), 2 = could not run (bad registry, a check
 that crashed, a waiver without a reason). 2 is never folded into 0 or 1.
+
+A waiver that no longer matches any violation is itself a violation: a stale
+row keeps an exemption open for whatever next lands on that subject. Dropping
+it is a tightening, so the push gate lets a deletion-only edit of the waivers
+travel with the product fix that made it stale.
 """
 import argparse
 import json
@@ -71,7 +80,7 @@ def main():
     a = ap.parse_args()
 
     only = set(a.only.split(",")) if a.only else None
-    findings, notes, used = [], [], set()
+    findings, used = [], set()
     try:
         registry = read_tsv(a.registry, 4)
         ids = {r[0] for r in registry}
@@ -95,15 +104,14 @@ def main():
 
     for key in waivers:
         if key not in used and (not only or key[0] in only):
-            notes.append(f"exception {key[0]} {key[1]} no longer matches anything — drop it")
+            findings.append({"invariant": key[0], "subject": key[1],
+                             "detail": "stale waiver: matches no violation — drop its row from exceptions.tsv"})
 
     if a.json:
-        print(json.dumps({"findings": findings, "notes": notes}, indent=1))
+        print(json.dumps({"findings": findings}, indent=1))
     else:
         for f in findings:
             print(f"{f['invariant']}  {f['subject']}: {f['detail']}")
-        for n in notes:
-            print(f"note: {n}")
         print(f"{len(findings)} violation(s), {len(registry)} invariant(s) checked")
     return 1 if findings else 0
 

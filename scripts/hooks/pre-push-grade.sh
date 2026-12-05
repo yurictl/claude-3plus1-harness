@@ -133,6 +133,18 @@ fi
 # --- Gate 2: weakened-test gate ------------------------------------------------
 # shellcheck disable=SC2086
 calibration=$(changed_in $CALIBRATION_PATHS)
+# Dropping a waiver is a tightening, not a weakening: when the waivers file only
+# LOST rows against the baseline, it may travel with the product fix that made
+# them stale (check_invariants.py fails on a stale waiver, so the fix push would
+# otherwise deadlock). Any added or edited row still counts. With no baseline
+# the edit cannot be read as deletion-only, so it stays calibration (fail closed).
+WAIVERS_FILE="scripts/invariants/exceptions.tsv"
+if [ -n "$base" ] && printf '%s\n' "$calibration" | grep -qxF "$WAIVERS_FILE"; then
+  numstat=$(git diff --numstat "$base" -- "$WAIVERS_FILE" 2>/dev/null)
+  if [ -n "$numstat" ] && [ "$(printf '%s' "$numstat" | cut -f1)" = "0" ]; then
+    calibration=$(printf '%s\n' "$calibration" | grep -vxF "$WAIVERS_FILE")
+  fi
+fi
 if [ -n "$calibration" ]; then
   {
     echo "PUSH BLOCKED: calibration material modified alongside protected paths in the same push:"
@@ -169,7 +181,8 @@ if [ -n "${INVARIANT_CHECK:-}" ] && [ -n "$(changed_in ${INVARIANT_PATHS:-$PROTE
       echo "The check covers the whole tree, not only this push: a violation in a file you did"
       echo "not touch is the twin/consumer shape this gate exists for. Fix the state, or — if the"
       echo "deviation is intentional — declare it in scripts/invariants/exceptions.tsv with a"
-      echo "reason, in its own push (the registry is calibration material)."
+      echo "reason, in its own push (the registry is calibration material). A stale waiver is"
+      echo "dropped in the same push: removing rows is a tightening and passes the calibration gate."
     } >&2
     exit 2
   fi

@@ -109,7 +109,7 @@ The gate is **tamper-aware**, aimed at false completion:
 
 - a change can be right in its own diff and still break the system somewhere it did not look — the **state invariants** (below) check the whole tree, not the diff.
 
-The gate has its own regression suite: `make test-harness` — 42 assertions, no LLM calls, a scratch git repo per case, three of them pinning bypasses that were open in an earlier revision. The golden set calibrates the *grader*; this calibrates the *gate*.
+The gate has its own regression suite: `make test-harness` — no LLM calls, a scratch git repo per case, every bypass that was once open pinned as a `WAS-OPEN` case. The golden set calibrates the *grader*; this calibrates the *gate*.
 
 What stays human by design: `[CAVEAT]` sign-off, stakeholder confirmations, business intent, irreversible operations. The gate frees that attention from re-checking what's already written down.
 
@@ -122,9 +122,9 @@ An invariant is a one-line property of the whole state, checked by code over the
 | Piece | Job |
 |---|---|
 | `scripts/invariants/registry.tsv` | id, statement, check, provenance — the escape it encodes |
-| a check (any executable) | gets the tree root; prints `subject<TAB>detail` per violation; exits 0 holds / 1 violated / anything else = could not run, which blocks |
-| `scripts/invariants/exceptions.tsv` | a waiver is a row with a reason — a whole-state check has no diff line to hang `# reason:` on |
-| `tests/invariants/retro.tsv` | the invariant's proof: a commit that shipped its escape must report it (`hit`), the fix must not (`clear`) |
+| a check (any executable) | gets the tree root; prints `subject<TAB>detail` per violation; exits 0 holds / 1 violated / anything else = could not run, which blocks. A check with nothing to examine exits 2: an empty input set would pass vacuously |
+| `scripts/invariants/exceptions.tsv` | a waiver is a row with a reason — a whole-state check has no diff line to hang `# reason:` on. A waiver that matches no violation is itself a violation; dropping it is a tightening and may ride with the fix |
+| `tests/invariants/retro.tsv` | the invariant's proof: a commit that shipped its escape must report it (`hit`), the fix must not (`clear`), a tree the check cannot judge must refuse (`error`) |
 
 No model in the path, so no anchor, no golden set and no catch-*rate*: a retro row holds or the check is wrong. The registry, its waivers and the retro set are calibration material — adding a waiver in the same push as the violation it waives is the weakened-test pattern, and blocked as such. Ships with one example (`INV-ENV-KEY-PARITY` over `src/env/`, proven by two fixture trees); `make health` says so until a retro row points at a real commit.
 

@@ -349,6 +349,32 @@ printf '[server]\nport = 9090\n' > "$s/src/app.conf"
 if graded_push "$s"; then bad "invariant-crashing-check-fails-closed" "a crashing check let the push through"
 else ok "invariant-crashing-check-fails-closed"; fi
 
+# 13i. WAS-OPEN: a waiver outlives its violation. The fix lands, the row stays, and
+# the exemption is open for the next drift on that subject — silently (it was a note).
+s=$(mkscratch 1)
+printf 'timeout = 30\n' >> "$s/src/env/dev.conf"
+printf 'INV-ENV-KEY-PARITY\tsrc/env/prod.conf\tprod reads timeout from the platform default\n' >> "$s/scripts/invariants/exceptions.tsv"
+git -C "$s" commit -qam "drift, waived"; git -C "$s" update-ref refs/remotes/origin/main HEAD
+printf 'timeout = 30\n' >> "$s/src/env/prod.conf"
+if graded_push "$s"; then bad "invariant-stale-waiver-blocks" "the fix pushed with its waiver left open"
+else ok "invariant-stale-waiver-blocks           [WAS-OPEN: a stale waiver was only a note]"; fi
+
+# 13j. ...and dropping the row travels with the fix: deletion-only is a tightening
+sed -i.bak '/prod reads timeout/d' "$s/scripts/invariants/exceptions.tsv" && rm -f "$s/scripts/invariants/exceptions.tsv.bak"
+if graded_push "$s"; then ok "invariant-stale-waiver-dropped-with-fix"
+else bad "invariant-stale-waiver-dropped-with-fix" "a deletion-only waiver edit was treated as weakening"; fi
+
+# 13k. ...but drop one row and add another, and it is calibration again
+printf 'INV-ENV-KEY-PARITY\tsrc/env/dev.conf\tsomething else\n' >> "$s/scripts/invariants/exceptions.tsv"
+if graded_push "$s"; then bad "invariant-waiver-swap-is-calibration" "a waiver added under cover of a removal pushed with the product"
+else ok "invariant-waiver-swap-is-calibration"; fi
+
+# 13l. a check with nothing to examine is "could not run", never a vacuous pass
+s=$(mkscratch 1)
+git -C "$s" rm -q src/env/prod.conf
+if graded_push "$s"; then bad "invariant-vacuous-check-fails-closed" "parity over one file read as green"
+else ok "invariant-vacuous-check-fails-closed    [WAS-OPEN: an empty input set passed]"; fi
+
 # --- 14. WAS-OPEN: the gate could be switched off by deleting its config -------
 # scripts/harness.conf is not a trust anchor, so nothing stops a session from
 # removing it. Both hooks sourced it with `|| exit 0`: one `rm` and every gate —
